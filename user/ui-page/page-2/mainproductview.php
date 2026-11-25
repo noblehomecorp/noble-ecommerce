@@ -232,6 +232,96 @@ if (!$isSimpleProduct) {
 $PRICE_CLS = 'text-3xl font-bold tracking-tight text-gray-900';
 $isHot = !empty($product['is_popular']);
 $isNew = !empty($product['created_at']) && strtotime($product['created_at']) >= strtotime('-30 days');
+// ─── SEO: title, description, share image and Product structured data ─────
+include_once ROOT_PATH . '/user/navigation/seo-head.php';
+
+// Plain-text description: remove markdown (**bold**, # headings, bullets) and extra spaces
+$seoPlain = static function ($t) {
+    $t = preg_replace('/[*_`#>]+/', '', (string) $t);
+    $t = preg_replace('/^\s*[-•]\s+/m', '', $t);
+    return trim(preg_replace('/\s+/u', ' ', $t));
+};
+$seoCategory = trim((string) ($product['category'] ?? ''));
+$seoSizes    = array_values(array_filter($allSizes, fn($z) => $z !== '' && $z !== 'Default'));
+$seoColors   = array_values(array_filter(array_column($colors, 'colorname'), fn($c) => $c !== '' && $c !== 'Default'));
+
+// Lowest price right now (variant discount or active promo, whichever is higher)
+$seoBest = null; $seoHigh = 0; $seoStock = 0;
+foreach ($colors as $c) {
+    foreach ($c['variants'] as $v) {
+        $seoStock += (int) $v['stock'];
+        $price = (float) $v['pricesize'];
+        if ($price <= 0) continue;
+        $disc = (float) ($v['discountvariant'] ?? 0);
+        foreach ($productPromos as $pr) {
+            $okColor = $pr['color_id'] === null || $pr['color_id'] === (int) $c['id'];
+            $okSize  = $pr['sizename'] === null || $pr['sizename'] === $v['sizename'];
+            if ($okColor && $okSize) $disc = max($disc, $pr['discount_percent']);
+        }
+        $final = round($disc > 0 ? $price * (1 - $disc / 100) : $price, 2);
+        if ($seoBest === null || $final < $seoBest) $seoBest = $final;
+        $seoHigh = max($seoHigh, $final);
+    }
+}
+
+// Title: "Cladding A – Cladding 265x2900 | NobleHome Depot"
+$seoTitle = $product['name'];
+if ($seoCategory !== '' && stripos($seoTitle, $seoCategory) === false) $seoTitle .= ' – ' . ucwords(strtolower($seoCategory));
+if (count($seoSizes) === 1 && stripos($seoTitle, $seoSizes[0]) === false) $seoTitle .= ' ' . $seoSizes[0];
+
+// Description: price + stock first (shows on Google), then the product text
+$seoParts = [];
+if ($seoBest !== null) $seoParts[] = ($seoHigh > $seoBest ? 'From ₱' : '₱') . number_format($seoBest, 2) . '.';
+if (count($seoColors) > 1) $seoParts[] = count($seoColors) . ' colors.';
+$seoParts[] = $seoStock > 0 ? 'In stock.' : 'Out of stock.';
+$seoBody = $seoPlain($product['description'] ?? '');
+if ($seoBody === '') $seoBody = 'Buy ' . $product['name'] . ' online at NobleHome Depot with delivery or store pickup.';
+$seoDesc = implode(' ', $seoParts) . ' ' . $seoBody;
+
+// Images: main photo + color photos (absolute URLs)
+$seoImages = [];
+foreach ($thumbs as $t) {
+    $seoImages[] = $uploadUrl . $t['file'];
+    if (count($seoImages) >= 6) break;
+}
+$seoUrl = BASE_URL . '/mainproductview?id=' . (int) $productId;
+
+$seoProduct = [
+    '@context'    => 'https://schema.org',
+    '@type'       => 'Product',
+    'name'        => $product['name'],
+    'url'         => $seoUrl,
+    'sku'         => 'NH-' . (int) $productId,
+    'brand'       => ['@type' => 'Brand', 'name' => 'NobleHome'],
+    'description' => mb_substr($seoBody, 0, 5000),
+];
+if ($seoImages)          $seoProduct['image'] = $seoImages;
+if ($seoCategory !== '') $seoProduct['category'] = $seoCategory;
+if ($seoBest !== null) {
+    $seoOffer = [
+        'priceCurrency' => 'PHP',
+        'availability'  => $seoStock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+        'itemCondition' => 'https://schema.org/NewCondition',
+        'url'           => $seoUrl,
+        'seller'        => ['@type' => 'Organization', 'name' => 'NobleHome Depot'],
+    ];
+    if ($seoHigh > $seoBest) {
+        $seoProduct['offers'] = ['@type' => 'AggregateOffer', 'lowPrice' => number_format($seoBest, 2, '.', ''),
+            'highPrice' => number_format($seoHigh, 2, '.', ''), 'offerCount' => max(1, count($seoColors) * max(1, count($seoSizes)))] + $seoOffer;
+    } else {
+        $seoProduct['offers'] = ['@type' => 'Offer', 'price' => number_format($seoBest, 2, '.', '')] + $seoOffer;
+    }
+}
+if ($totalReviews > 0) {
+    $seoProduct['aggregateRating'] = ['@type' => 'AggregateRating', 'ratingValue' => $avgRating, 'reviewCount' => $totalReviews,
+        'bestRating' => 5, 'worstRating' => 1];
+}
+$seoCrumbs = [['@type' => 'ListItem', 'position' => 1, 'name' => 'Home', 'item' => BASE_URL . '/']];
+if ($seoCategory !== '') {
+    $seoCrumbs[] = ['@type' => 'ListItem', 'position' => 2, 'name' => ucwords(strtolower($seoCategory)),
+        'item' => BASE_URL . '/shop?categories%5B%5D=' . rawurlencode($seoCategory)];
+}
+$seoCrumbs[] = ['@type' => 'ListItem', 'position' => count($seoCrumbs) + 1, 'name' => $product['name'], 'item' => $seoUrl];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -239,7 +329,17 @@ $isNew = !empty($product['created_at']) && strtotime($product['created_at']) >= 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?= htmlspecialchars($product['name']) ?> — NobleHome</title>
+    <?php nh_seo_head([
+        'title'       => $seoTitle,
+        'description' => $seoDesc,
+        'url'         => $seoUrl,
+        'image'       => $seoImages[0] ?? null,
+        'type'        => 'product',
+        'jsonld'      => [
+            $seoProduct,
+            ['@context' => 'https://schema.org', '@type' => 'BreadcrumbList', 'itemListElement' => $seoCrumbs],
+        ],
+    ]); ?>
     <?php include ROOT_PATH . '/link/top.php'; ?>
     <?php include ROOT_PATH . '/user/navigation/top.php'; ?>
     <style>
@@ -494,7 +594,7 @@ $isNew = !empty($product['created_at']) && strtotime($product['created_at']) >= 
 
                     <?php if (!empty($product['description'])): ?>
                         <p class="text-sm text-gray-600 leading-relaxed mt-5">
-                            <?= nl2br(htmlspecialchars($product['description'])) ?>
+                            <?= nl2br(preg_replace('/\*\*(.+?)\*\*/s', '<strong>$1</strong>', htmlspecialchars($product['description']))) ?>
                         </p>
                     <?php endif; ?>
 
