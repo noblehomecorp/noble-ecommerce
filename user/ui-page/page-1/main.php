@@ -37,11 +37,6 @@ while ($row = $promoResult->fetch_assoc())
             <?php include ROOT_PATH . '/user/ui-page/page-1/hero-section.php'; ?>
         </section>
 
-        <!-- Department icon row -->
-        <section>
-            <?php include ROOT_PATH . '/user/ui-page/page-1/shop-by-department.php'; ?>
-        </section>
-
         <section>
             <?php include ROOT_PATH . '/user/ui-page/page-1/most-popularproduct.php'; ?>
         </section>
@@ -57,6 +52,11 @@ while ($row = $promoResult->fetch_assoc())
 
         <section>
             <?php include ROOT_PATH . '/user/ui-page/page-1/new-arrivals.php'; ?>
+        </section>
+
+          <!-- Department icon row -->
+        <section>
+            <?php include ROOT_PATH . '/user/ui-page/page-1/shop-by-department.php'; ?>
         </section>
     </div>
 

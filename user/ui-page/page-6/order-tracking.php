@@ -25,6 +25,7 @@ $pickupTrackings = $data['pickupTrackings'];
 $replacementRequest = $data['replacementRequest'];
 $officeBase = $data['officeBase'];
 ?>
+
 <!DOCTYPE html>
 <html lang="en">
 

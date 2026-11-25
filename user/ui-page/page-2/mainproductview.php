@@ -230,6 +230,8 @@ if (!$isSimpleProduct) {
 }
 
 $PRICE_CLS = 'text-3xl font-bold tracking-tight text-gray-900';
+$isHot = !empty($product['is_popular']);
+$isNew = !empty($product['created_at']) && strtotime($product['created_at']) >= strtotime('-30 days');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -328,9 +330,11 @@ $PRICE_CLS = 'text-3xl font-bold tracking-tight text-gray-900';
 
                 <!-- ================= GALLERY ================= -->
                 <div class="lg:sticky lg:top-36 self-start">
-                    <div class="relative aspect-square bg-white border border-gray-200 rounded-lg flex items-center justify-center p-4 md:p-8 overflow-hidden">
+                    <div
+                        class="relative aspect-square bg-white border border-gray-200 rounded-lg flex items-center justify-center p-4 md:p-8 overflow-hidden">
                         <?php if (!empty($product['imageproduct'])): ?>
-                            <div id="img-zoom-container" class="relative inline-block overflow-hidden cursor-crosshair select-none">
+                            <div id="img-zoom-container"
+                                class="relative inline-block overflow-hidden cursor-crosshair select-none">
                                 <img id="main-image" src="<?= $uploadUrl . htmlspecialchars($product['imageproduct']) ?>"
                                     alt="<?= htmlspecialchars($product['name']) ?>"
                                     class="block max-w-full max-h-[300px] md:max-h-[480px] object-contain transition-opacity duration-200"
@@ -348,25 +352,58 @@ $PRICE_CLS = 'text-3xl font-bold tracking-tight text-gray-900';
                             </div>
                         <?php endif; ?>
 
-                        <?php if ($productPromos): ?>
-                            <span class="absolute top-3 left-3 bg-red-600 text-white text-[11px] font-semibold uppercase tracking-wide px-2 py-1 rounded-sm">
-                                Sale
-                            </span>
+                        <?php if ($productPromos || $isNew || $isHot): ?>
+                            <div class="absolute top-3 left-3 z-10 flex flex-col items-start gap-1.5">
+                                <?php if ($productPromos): ?>
+                                    <span
+                                        class="bg-red-600 text-white text-[11px] font-semibold uppercase tracking-wide px-2 py-1 rounded-sm">
+                                        Sale
+                                    </span>
+                                <?php endif; ?>
+                                <?php if ($isNew): ?>
+                                    <span
+                                        class="inline-flex items-center gap-1 bg-emerald-500 text-white text-[11px] font-semibold uppercase tracking-wide px-2 py-1 rounded-sm">
+                                        <i class="fa-solid fa-bolt text-[10px]"></i> New
+                                    </span>
+                                <?php endif; ?>
+                                <?php if ($isHot): ?>
+                                    <span
+                                        class="inline-flex items-center gap-1 bg-orange-500 text-white text-[11px] font-semibold uppercase tracking-wide px-2 py-1 rounded-sm">
+                                        <i class="fa-solid fa-fire text-[10px]"></i> Hot
+                                    </span>
+                                <?php endif; ?>
+                            </div>
                         <?php endif; ?>
                     </div>
 
                     <?php if (count($thumbs) > 1): ?>
-                        <div class="flex gap-2 mt-3 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                            <?php foreach ($thumbs as $t): ?>
-                                <button type="button"
-                                    class="nh-thumb shrink-0 w-16 h-16 md:w-20 md:h-20 rounded-md border border-gray-200 bg-white p-1.5 overflow-hidden hover:border-gray-400 transition"
-                                    data-src="<?= htmlspecialchars($t['file']) ?>"
-                                    data-color-index="<?= $t['colorIndex'] === null ? '' : (int) $t['colorIndex'] ?>"
-                                    title="<?= htmlspecialchars($t['label']) ?>">
-                                    <img src="<?= $uploadUrl . htmlspecialchars($t['file']) ?>" alt="<?= htmlspecialchars($t['label']) ?>"
-                                        class="w-full h-full object-contain" loading="lazy">
-                                </button>
-                            <?php endforeach; ?>
+                        <div class="relative mt-3 min-w-0 group">
+                            <!-- Left arrow -->
+                            <button type="button" id="thumb-prev" aria-label="Previous"
+                                class="hidden absolute left-1 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-white border border-gray-300 shadow flex items-center justify-center hover:bg-gray-50">
+                                <i class="fa-solid fa-chevron-left text-xs text-gray-700"></i>
+                            </button>
+
+                            <div id="thumb-strip"
+                                class="flex gap-2 overflow-x-auto pb-1 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                                <?php foreach ($thumbs as $t): ?>
+                                    <button type="button"
+                                        class="nh-thumb shrink-0 w-16 h-16 md:w-20 md:h-20 rounded-md border border-gray-200 bg-white p-1.5 overflow-hidden hover:border-gray-400 transition"
+                                        data-src="<?= htmlspecialchars($t['file']) ?>"
+                                        data-color-index="<?= $t['colorIndex'] === null ? '' : (int) $t['colorIndex'] ?>"
+                                        title="<?= htmlspecialchars($t['label']) ?>">
+                                        <img src="<?= $uploadUrl . htmlspecialchars($t['file']) ?>"
+                                            alt="<?= htmlspecialchars($t['label']) ?>" class="w-full h-full object-contain"
+                                            loading="lazy">
+                                    </button>
+                                <?php endforeach; ?>
+                            </div>
+
+                            <!-- Right arrow -->
+                            <button type="button" id="thumb-next" aria-label="Next"
+                                class="hidden absolute right-1 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-white border border-gray-300 shadow flex items-center justify-center hover:bg-gray-50">
+                                <i class="fa-solid fa-chevron-right text-xs text-gray-700"></i>
+                            </button>
                         </div>
                     <?php endif; ?>
                 </div>
@@ -375,7 +412,7 @@ $PRICE_CLS = 'text-3xl font-bold tracking-tight text-gray-900';
                 <div class="flex flex-col min-w-0">
 
                     <div class="flex items-start justify-between gap-4">
-                        <div class="min-w-0">
+                        <div class="lg:sticky lg:top-36 self-start min-w-0">
                             <?php if (!empty($product['category'])): ?>
                                 <p class="text-xs font-semibold uppercase tracking-wider text-gray-500">
                                     <?= htmlspecialchars($product['category']) ?>
@@ -389,7 +426,8 @@ $PRICE_CLS = 'text-3xl font-bold tracking-tight text-gray-900';
                             <button type="button" id="save-btn"
                                 class="w-9 h-9 rounded-md border border-gray-200 bg-white flex items-center justify-center hover:bg-gray-50 transition"
                                 data-product-id="<?= $productId ?>" aria-label="Save to favorites" title="Save">
-                                <i class="<?= in_array($productId, $savedIds ?? []) ? 'fa-solid text-red-500' : 'fa-regular text-gray-500' ?> fa-bookmark text-sm"></i>
+                                <i
+                                    class="<?= in_array($productId, $savedIds ?? []) ? 'fa-solid text-red-500' : 'fa-regular text-gray-500' ?> fa-bookmark text-sm"></i>
                             </button>
                             <button type="button" id="share-btn"
                                 class="w-9 h-9 rounded-md border border-gray-200 bg-white flex items-center justify-center hover:bg-gray-50 transition"
@@ -410,11 +448,13 @@ $PRICE_CLS = 'text-3xl font-bold tracking-tight text-gray-900';
                                     class="inline-flex items-center gap-1.5 hover:text-gray-900">
                                     <span class="flex items-center gap-0.5">
                                         <?php for ($i = 1; $i <= 5; $i++): ?>
-                                            <i class="fa-star text-xs <?= $i <= round($avgRating) ? 'fa-solid text-amber-400' : 'fa-regular text-gray-300' ?>"></i>
+                                            <i
+                                                class="fa-star text-xs <?= $i <= round($avgRating) ? 'fa-solid text-amber-400' : 'fa-regular text-gray-300' ?>"></i>
                                         <?php endfor; ?>
                                     </span>
                                     <span class="font-semibold text-gray-900"><?= number_format($avgRating, 1) ?></span>
-                                    <span class="underline underline-offset-2 decoration-gray-300"><?= $totalReviews ?> review<?= $totalReviews !== 1 ? 's' : '' ?></span>
+                                    <span class="underline underline-offset-2 decoration-gray-300"><?= $totalReviews ?>
+                                        review<?= $totalReviews !== 1 ? 's' : '' ?></span>
                                 </button>
                             <?php endif; ?>
                             <?php if ($totalReviews > 0 && $totalSold > 0): ?>
@@ -445,7 +485,8 @@ $PRICE_CLS = 'text-3xl font-bold tracking-tight text-gray-900';
                         <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2">
                             <span id="promo-timer" style="display:none;"
                                 class="items-center gap-1.5 text-xs font-semibold text-red-600">
-                                <i class="fa-regular fa-clock"></i> Sale ends in <span id="promo-timer-text">--:--:--</span>
+                                <i class="fa-regular fa-clock"></i> Sale ends in <span
+                                    id="promo-timer-text">--:--:--</span>
                             </span>
                             <p id="stock-info" class="text-sm"></p>
                         </div>
@@ -500,7 +541,8 @@ $PRICE_CLS = 'text-3xl font-bold tracking-tight text-gray-900';
                                     Quantity <span id="qty-limit-note" class="text-xs text-gray-500 font-normal"></span>
                                 </p>
                                 <div class="flex items-center gap-3">
-                                    <div class="inline-flex items-center border border-gray-300 rounded-md overflow-hidden bg-white">
+                                    <div
+                                        class="inline-flex items-center border border-gray-300 rounded-md overflow-hidden bg-white">
                                         <button type="button" onclick="changeQty(-1)" id="qty-minus"
                                             class="qty-btn w-10 h-10 flex items-center justify-center text-gray-700 hover:bg-gray-50 transition">
                                             <i class="fa-solid fa-minus text-xs"></i>
@@ -538,7 +580,8 @@ $PRICE_CLS = 'text-3xl font-bold tracking-tight text-gray-900';
                     <div class="mt-4">
                         <?php if ($isLoggedIn): ?>
                             <p id="select-hint" class="text-xs text-gray-500 mb-2.5">
-                                <i class="fa-solid fa-circle-info mr-1 text-gray-400"></i> Select a color and size to continue.
+                                <i class="fa-solid fa-circle-info mr-1 text-gray-400"></i> Select a color and size to
+                                continue.
                             </p>
                             <div class="flex flex-col sm:flex-row gap-2.5">
                                 <button type="button" id="add-to-cart-btn" onclick="addToCart()" disabled
@@ -579,8 +622,8 @@ $PRICE_CLS = 'text-3xl font-bold tracking-tight text-gray-900';
             </div>
         </div>
 
-        
-<?php include ROOT_PATH . '/user/ui-page/page-2/producttabs.php'; ?>
+
+        <?php include ROOT_PATH . '/user/ui-page/page-2/producttabs.php'; ?>
         <?php include ROOT_PATH . '/user/ui-page/page-2/relatedproducts.php'; ?>
 
     </div>
@@ -686,6 +729,61 @@ $PRICE_CLS = 'text-3xl font-bold tracking-tight text-gray-900';
                 else img.addEventListener('load', () => initZoom(img), { once: true });
             }
             initThumbs();
+            initThumbScroll();
+
+            function initThumbScroll() {
+                const strip = document.getElementById('thumb-strip');
+                const prev = document.getElementById('thumb-prev');
+                const next = document.getElementById('thumb-next');
+                if (!strip) return;
+
+                function updateArrows() {
+                    const max = strip.scrollWidth - strip.clientWidth;
+                    prev.classList.toggle('hidden', strip.scrollLeft <= 2);
+                    next.classList.toggle('hidden', strip.scrollLeft >= max - 2);
+                }
+
+                prev.addEventListener('click', () => strip.scrollBy({ left: -200, behavior: 'smooth' }));
+                next.addEventListener('click', () => strip.scrollBy({ left: 200, behavior: 'smooth' }));
+                strip.addEventListener('scroll', updateArrows);
+                window.addEventListener('resize', updateArrows);
+
+                // Mouse wheel (vertical) -> horizontal scroll
+                strip.addEventListener('wheel', e => {
+                    if (strip.scrollWidth <= strip.clientWidth) return;
+                    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                        e.preventDefault();
+                        strip.scrollLeft += e.deltaY;
+                    }
+                }, { passive: false });
+
+                // Click-and-drag scrolling
+                let down = false, startX = 0, startLeft = 0, moved = false;
+                strip.addEventListener('mousedown', e => {
+                    down = true; moved = false;
+                    startX = e.pageX; startLeft = strip.scrollLeft;
+                });
+                window.addEventListener('mouseup', () => { down = false; });
+                window.addEventListener('mousemove', e => {
+                    if (!down) return;
+                    const dx = e.pageX - startX;
+                    if (Math.abs(dx) > 5) moved = true;
+                    strip.scrollLeft = startLeft - dx;
+                });
+                // Iwasan ang accidental click pagkatapos mag-drag
+                strip.addEventListener('click', e => {
+                    if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; }
+                }, true);
+
+                // Auto-scroll papunta sa active thumb
+                new MutationObserver(() => {
+                    const active = strip.querySelector('.nh-thumb[data-active="true"]');
+                    if (active) active.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+                }).observe(strip, { attributes: true, subtree: true, attributeFilter: ['data-active'] });
+
+                updateArrows();
+                window.addEventListener('load', updateArrows);
+            }
 
             if (isSimpleProduct) {
                 document.getElementById('color-section')?.classList.add('hidden');

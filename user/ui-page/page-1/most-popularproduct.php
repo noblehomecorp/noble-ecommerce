@@ -65,23 +65,17 @@ if (!function_exists('formatSoldCount')) {
         <div class="flex items-center gap-2.5">
             <span class="w-1.5 h-5 bg-orange-500 rounded-sm"></span>
             <h2 class="text-base md:text-lg font-extrabold text-gray-900">Most Popular</h2>
-            <span class="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider
-                         text-orange-600 bg-orange-50 px-2 py-0.5 rounded-full">
-                <i class="fa-solid fa-fire"></i> Hot
-            </span>
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
             <?php if (!empty($products)): ?>
                 <!-- Arrows sa header (hindi na tumatakip sa cards) -->
-                <button type="button" id="productPrev" onclick="productSlide(-1)" aria-label="Previous"
-                    class="hidden md:flex w-8 h-8 rounded-full border border-gray-200 items-center justify-center
+                <button type="button" id="productPrev" onclick="productSlide(-1)" aria-label="Previous" class="hidden md:flex w-8 h-8 rounded-full border border-gray-200 items-center justify-center
                            text-gray-600 hover:border-orange-400 hover:text-orange-500 disabled:opacity-30
                            disabled:pointer-events-none transition-colors">
                     <i class="fa-solid fa-chevron-left text-xs"></i>
                 </button>
-                <button type="button" id="productNext" onclick="productSlide(1)" aria-label="Next"
-                    class="hidden md:flex w-8 h-8 rounded-full border border-gray-200 items-center justify-center
+                <button type="button" id="productNext" onclick="productSlide(1)" aria-label="Next" class="hidden md:flex w-8 h-8 rounded-full border border-gray-200 items-center justify-center
                            text-gray-600 hover:border-orange-400 hover:text-orange-500 disabled:opacity-30
                            disabled:pointer-events-none transition-colors">
                     <i class="fa-solid fa-chevron-right text-xs"></i>
@@ -110,8 +104,7 @@ if (!function_exists('formatSoldCount')) {
                 $isSaved = in_array((int) $p['id'], $savedIds, true);
                 ?>
                 <a href="<?= BASE_URL ?>/mainproductview?id=<?= (int) $p['id'] ?>"
-                    aria-label="View details for <?= htmlspecialchars($p['name']) ?>"
-                    class="group shrink-0 snap-start flex flex-col
+                    aria-label="View details for <?= htmlspecialchars($p['name']) ?>" class="group shrink-0 snap-start flex flex-col
                           w-[calc(50%-6px)] sm:w-[calc(33.333%-8px)] lg:w-[calc(20%-9.6px)]">
 
                     <!-- Image: puno ang tile, walang puting puwang -->
@@ -132,15 +125,21 @@ if (!function_exists('formatSoldCount')) {
                                        flex items-center justify-center hover:border-orange-400 transition-all
                                        <?= $isSaved ? '' : 'md:opacity-0 md:group-hover:opacity-100' ?>"
                                 data-product-id="<?= (int) $p['id'] ?>" aria-label="Save to favorites">
-                                <i class="<?= $isSaved ? 'fa-solid text-red-500' : 'fa-regular text-gray-500' ?> fa-heart text-sm"></i>
-                            </button>                        </div>
+                                <i
+                                    class="<?= $isSaved ? 'fa-solid text-red-500' : 'fa-regular text-gray-500' ?> fa-heart text-sm"></i>
+                            </button>
+                        </div>
                     </div>
 
                     <!-- Info (walang box, diretso sa page) -->
                     <div class="flex-1 flex flex-col pt-2.5 px-0.5">
                         <h3 class="text-xs md:text-sm font-medium text-gray-800 leading-snug line-clamp-2
-                                   group-hover:text-orange-600 transition-colors">
+                                   group-hover:text-orange-600 group-hover:underline underline-offset-2 transition-colors">
                             <?= htmlspecialchars($p['name']) ?>
+                            <span class="inline-flex items-center gap-0.5 align-middle ml-1 text-[9px] font-bold uppercase tracking-wider
+                                         text-orange-600 bg-orange-50 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                                <i class="fa-solid fa-fire"></i> Hot
+                            </span>
                         </h3>
 
                         <!-- Rating + sold -->

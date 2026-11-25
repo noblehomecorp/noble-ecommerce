@@ -1,15 +1,22 @@
 <?php
 // user/ui-page/page-8/shop-products.php
 
-header('Content-Type: application/json');
+// When shop.php includes this file (NH_SHOP_EMBED), it only builds the HTML
+// so the first page of products is in the page source for Google.
+// When called by AJAX (/shop-products), it returns JSON as before.
+if (!defined('NH_SHOP_EMBED')) {
+    header('Content-Type: application/json');
+}
 
-include ROOT_PATH . '/network/connect.php';
+include_once ROOT_PATH . '/network/connect.php';
 
 $uploadUrl = BASE_URL . '/uploads/';
 
 // ── Read filters ─────────────────────────────────────────────────────────────
 $searchQuery       = trim($_GET['search']    ?? '');
 $saleOnly          = isset($_GET['sale_only']) && $_GET['sale_only'] === '1';
+$newOnly           = isset($_GET['new_only']) && $_GET['new_only'] === '1';
+$popularOnly       = isset($_GET['popular_only']) && $_GET['popular_only'] === '1';
 $selectedCategories = array_filter(array_map('trim', (array)($_GET['categories'] ?? [])));
 $selectedColors     = array_filter(array_map('trim', (array)($_GET['colors']     ?? [])));
 $selectedSizes      = array_filter(array_map('trim', (array)($_GET['sizes']      ?? [])));
@@ -23,12 +30,17 @@ $selectedSizesLower      = array_map('mb_strtolower', $selectedSizes);
 $perPage = 8;
 $page    = max(1, intval($_GET['page'] ?? 1));
 
+// Gaano katagal "NEW" ang product (dapat kapareho ng new-arrivals.php)
+$NEW_ARRIVAL_DAYS = 30;
+
+if (!function_exists('formatSoldCount')) {
 function formatSoldCount($n) {
     $n = intval($n);
     if ($n >= 1000) {
         return rtrim(rtrim(number_format($n / 1000, 1), '0'), '.') . 'K';
     }
     return number_format($n);
+}
 }
 
 
@@ -83,6 +95,14 @@ if ($saleOnly) {
         WHERE v2.discountvariant > 0
     )";
 }
+// New arrivals only — created sa loob ng $NEW_ARRIVAL_DAYS araw
+if ($newOnly) {
+    $where[] = "p.created_at >= (NOW() - INTERVAL " . (int) $NEW_ARRIVAL_DAYS . " DAY)";
+}
+// Most popular only — minarkahan ng product specialist bilang popular
+if ($popularOnly) {
+    $where[] = "p.is_popular = 1";
+}
 
 $whereSql = !empty($where) ? 'WHERE ' . implode(' AND ', $where) : '';
 
@@ -124,6 +144,7 @@ while ($row = $promoRes->fetch_assoc()) {
 // Ibinabalik ang buong promo array (may discount_percent at end_date) o null
 // kung walang applicable na promo — kailangan ang end_date para magamit sa
 // Add-to-Cart modal timer (shop.php), hindi lang sa card badge.
+if (!function_exists('resolveCardPromo')) {
 function resolveCardPromo(array $activePromos, $productId, $colorId, $sizeName) {
     $best = null;
     foreach ($activePromos[$productId] ?? [] as $promo) {
@@ -135,11 +156,13 @@ function resolveCardPromo(array $activePromos, $productId, $colorId, $sizeName) 
     }
     return $best;
 }
+}
 
 
 // ── Fetch products ───────────────────────────────────────────────────────────
 $sql = "
-    SELECT p.id, p.name, p.imageproduct, p.description,
+    SELECT p.id, p.name, p.imageproduct, p.description, p.category,
+           p.is_popular, p.created_at,
            MIN(v.pricesize) AS min_price, MAX(v.pricesize) AS max_price,
            AVG(r.rating) AS avg_rating,
            COUNT(DISTINCT r.id) AS review_count,
@@ -239,10 +262,17 @@ foreach ($products as $p) {
 }
 
 // ── Helper: build URL preserving current filters ─────────────────────────────
+if (!function_exists('buildPageUrl')) {
 function buildPageUrl(array $base, int $pageNum): string {
-    $base['page'] = $pageNum;
-    return BASE_URL . '/shop?' . http_build_query($base);
+    unset($base['page']);
+    if ($pageNum > 1) $base['page'] = $pageNum;
+    $qs = http_build_query($base);
+    return BASE_URL . '/shop' . ($qs !== '' ? '?' . $qs : '');
 }
+}
+// Current filters (without page) — used for crawlable pagination links
+$pageBaseQuery = $_GET;
+unset($pageBaseQuery['page']);
 
 // ── Render HTML ──────────────────────────────────────────────────────────────
 ob_start();
@@ -256,131 +286,181 @@ ob_start();
     </div>
 <?php else: ?>
     <?php foreach ($products as $p):
-        $cardColors     = $productColorData[$p['id']] ?? [];
-        $visibleColors  = array_slice($cardColors, 0, $MAX_SWATCHES);
-        $extraColorCount= max(0, count($cardColors) - $MAX_SWATCHES);
+        $cardColors = $productColorData[$p['id']] ?? [];
+
+        // Totals, sale flag, cheapest final price
         $cardTotalStock = 0;
         $hasSale        = false;
+        $sizeNames      = [];
+        $bestFinal      = null;   // lowest price after discount
+        $bestOriginal   = null;   // original price of that same variant
+        $bestDiscount   = 0;
+        $highestPrice   = 0;
         foreach ($cardColors as $col) foreach ($col['variants'] as $v) {
             $cardTotalStock += $v['stock'];
             if ($v['discount'] > 0) $hasSale = true;
+            if ($v['sizename'] !== '' && $v['sizename'] !== 'Default') $sizeNames[$v['sizename']] = true;
+            if ($v['price'] <= 0) continue;
+            $final = $v['discount'] > 0 ? $v['price'] * (1 - $v['discount'] / 100) : $v['price'];
+            if ($bestFinal === null || $final < $bestFinal) {
+                $bestFinal    = $final;
+                $bestOriginal = $v['price'];
+                $bestDiscount = $v['discount'];
+            }
+            $highestPrice = max($highestPrice, $final);
         }
+        $hasPrice   = $bestFinal !== null;
+        $priceVaries = $hasPrice && round($highestPrice, 2) > round($bestFinal, 2);
 
+        // Real colors only (the hidden "Default" color is for simple / sizes-only products)
+        $realColors   = array_values(array_filter($cardColors, fn($c) => $c['colorname'] !== 'Default'));
+        $swatches     = array_slice($realColors, 0, $MAX_SWATCHES);
+        $sizeList     = array_keys($sizeNames);
+
+        $cardIsNew   = !empty($p['created_at']) && strtotime($p['created_at']) >= strtotime('-' . (int) $NEW_ARRIVAL_DAYS . ' days');
+        $cardIsHot   = !empty($p['is_popular']);
+        $isSaved     = in_array((int) $p['id'], $savedIds, true);
+        $canBuy      = $hasPrice && $cardTotalStock > 0;
     ?>
-<a href="<?= BASE_URL ?>/mainproductview?id=<?= $p['id'] ?>"
-   class="group bg-white rounded-xl md:rounded-2xl overflow-hidden border border-gray-100
-          block hover:shadow-lg transition-shadow duration-300">
+    <a href="<?= BASE_URL ?>/mainproductview?id=<?= $p['id'] ?>"
+       class="nh-card group flex flex-col bg-white rounded-2xl overflow-hidden border border-gray-100
+              hover:border-orange-200 hover:shadow-xl hover:shadow-gray-900/10 transition duration-200">
 
-        <div class="aspect-square overflow-hidden bg-gray-50 flex items-center justify-center p-2 md:p-4 relative">
-            <?php if ($hasSale): ?>
-                <span class="absolute top-1.5 left-1.5 md:top-2 md:left-2 z-10 bg-red-500 text-white
-                             text-[8px] md:text-[10px] font-bold px-1.5 md:px-2 py-0.5 rounded-full shadow">
-                    SALE
-                </span>
-            <?php endif; ?>
-
-            <button type="button"
-            class="save-btn absolute top-1.5 right-1.5 md:top-2 md:right-2 z-20
-                  w-9 h-9 md:w-10 md:h-10 rounded-full bg-white/90 shadow
-                   flex items-center justify-center"
-            data-product-id="<?= $p['id'] ?>"
-            aria-label="Save to favorites">
-            <i class="<?= in_array($p['id'], $savedIds) ? 'fa-solid text-red-500' : 'fa-regular text-orange-400' ?> fa-heart text-sm md:text-2xl"></i>
-        </button>
-
+        <!-- Image -->
+        <div class="relative aspect-square overflow-hidden bg-gray-50">
             <?php if (!empty($p['imageproduct'])): ?>
                 <img src="<?= $uploadUrl . htmlspecialchars($p['imageproduct']) ?>"
-                     alt="<?= htmlspecialchars($p['name']) ?>" class="w-full h-full object-contain">
+                     alt="<?= htmlspecialchars($p['name']) ?>" loading="lazy"
+                     class="w-full h-full object-cover <?= $hasPrice ? '' : 'grayscale opacity-75' ?>">
             <?php else: ?>
                 <div class="w-full h-full flex items-center justify-center text-gray-300">
-                    <i class="fa-solid fa-image text-3xl md:text-5xl"></i>
+                    <i class="fa-regular fa-image text-3xl md:text-5xl"></i>
                 </div>
+            <?php endif; ?>
+
+            <!-- Save -->
+            <button type="button"
+                class="save-btn absolute top-2 right-2 z-20 w-8 h-8 md:w-9 md:h-9 rounded-full bg-white/90 shadow
+                       flex items-center justify-center transition"
+                data-product-id="<?= $p['id'] ?>" aria-label="Save to favorites">
+                <i class="<?= $isSaved ? 'fa-solid text-red-500' : 'fa-regular text-gray-500' ?> fa-heart text-sm md:text-base"></i>
+            </button>
+
+            <?php if (!$hasPrice): ?>
+                <div class="absolute inset-x-0 bottom-0 bg-gray-900/75 text-white text-[11px] md:text-xs font-medium text-center py-1.5">
+                    Coming soon
+                </div>
+            <?php endif; ?>
+
+            <?php if ($canBuy): ?>
+                <!-- Floating add button -->
+                <button type="button"
+                    onclick="event.preventDefault(); event.stopPropagation(); openAddToCart(<?= (int) $p['id'] ?>)"
+                    aria-label="Add to cart" title="Add to cart"
+                    class="absolute bottom-2.5 right-2.5 z-20 w-10 h-10 md:w-11 md:h-11 rounded-full bg-white text-gray-900
+                           shadow-lg shadow-black/15 flex items-center justify-center
+                           hover:bg-orange-500 hover:text-white transition">
+                    <i class="fa-solid fa-plus text-sm md:text-base"></i>
+                </button>
             <?php endif; ?>
         </div>
 
-        <div class="p-2 md:p-3">
-            <h3 class="font-bold text-gray-900 text-xs md:text-sm uppercase tracking-wide
-                       leading-snug mb-0.5 md:mb-1 line-clamp-1">
-                <?= htmlspecialchars($p['name']) ?>
-            </h3>
-
-            <?php if (!empty($p['description'])): ?>
-                <p class="text-xs text-gray-400 line-clamp-1 md:line-clamp-2 mb-1 md:mb-2 hidden sm:block">
-                    <?= htmlspecialchars($p['description']) ?>
+        <!-- Body -->
+        <div class="flex flex-col flex-1 p-3 md:p-3.5">
+            <?php if (!empty($p['category'])): ?>
+                <p class="text-[10px] md:text-[11px] font-semibold uppercase tracking-wider text-gray-400 truncate">
+                    <?= htmlspecialchars($p['category']) ?>
                 </p>
             <?php endif; ?>
 
-            <?php if (!empty($cardColors)): ?>
-                <div class="flex items-center gap-1 mb-1.5 md:mb-2 flex-wrap">
-                    <?php foreach ($visibleColors as $col): ?>
-                        <span class="text-[8px] md:text-[9px] px-1.5 py-0.5 rounded-full
-                                     bg-gray-100 text-gray-500 border border-gray-200 whitespace-nowrap">
-                            <?= htmlspecialchars($col['colorname']) ?>
+            <!-- Name + badges beside it -->
+            <div class="flex items-center gap-1.5 mt-0.5 min-w-0">
+                <h3 class="text-[13px] md:text-sm font-semibold text-gray-900 leading-snug truncate min-w-0"
+                    title="<?= htmlspecialchars($p['name']) ?>">
+                    <?= htmlspecialchars($p['name']) ?>
+                </h3>
+                <?php if ($hasSale): ?>
+                    <span class="shrink-0 bg-red-600 text-white text-[9px] md:text-[10px] font-bold uppercase px-1.5 py-0.5 rounded">Sale</span>
+                <?php endif; ?>
+                <?php if ($cardIsNew): ?>
+                    <span class="shrink-0 bg-emerald-600 text-white text-[9px] md:text-[10px] font-bold uppercase px-1.5 py-0.5 rounded">New</span>
+                <?php endif; ?>
+                <?php if ($cardIsHot): ?>
+                    <span class="shrink-0 bg-orange-500 text-white text-[9px] md:text-[10px] font-bold uppercase px-1.5 py-0.5 rounded">Hot</span>
+                <?php endif; ?>
+            </div>
+
+            <!-- Colors (photo swatches) or size -->
+            <div class="flex items-center mt-2 h-5 min-w-0">
+                <?php if (!empty($realColors)): ?>
+                    <div class="flex items-center -space-x-1.5 shrink-0">
+                        <?php foreach ($swatches as $col): ?>
+                            <?php if (!empty($col['imagecolor'])): ?>
+                                <span class="w-5 h-5 rounded-full border-2 border-white ring-1 ring-gray-200 bg-gray-100"
+                                      style="background-image:url('<?= htmlspecialchars($uploadUrl . $col['imagecolor'], ENT_QUOTES) ?>');background-size:cover;background-position:center"
+                                      title="<?= htmlspecialchars($col['colorname']) ?>"></span>
+                            <?php else: ?>
+                                <span class="w-5 h-5 rounded-full border-2 border-white ring-1 ring-gray-200 bg-gray-200"
+                                      title="<?= htmlspecialchars($col['colorname']) ?>"></span>
+                            <?php endif; ?>
+                        <?php endforeach; ?>
+                    </div>
+                    <span class="ml-2 text-[11px] md:text-xs text-gray-500 whitespace-nowrap">
+                        <?= count($realColors) ?> <?= count($realColors) === 1 ? 'color' : 'colors' ?>
+                    </span>
+                <?php elseif (count($sizeList) === 1): ?>
+                    <span class="text-[11px] md:text-xs text-gray-500 truncate"><?= htmlspecialchars($sizeList[0]) ?></span>
+                <?php elseif (count($sizeList) > 1): ?>
+                    <span class="text-[11px] md:text-xs text-gray-500"><?= count($sizeList) ?> sizes</span>
+                <?php endif; ?>
+            </div>
+
+            <!-- Rating + sold -->
+            <?php if ((!empty($p['review_count']) && $p['review_count'] > 0) || (!empty($p['total_sold']) && $p['total_sold'] > 0)): ?>
+                <div class="flex items-center gap-2 mt-1.5 text-[10px] md:text-[11px] text-gray-400">
+                    <?php if (!empty($p['review_count']) && $p['review_count'] > 0): ?>
+                        <span class="inline-flex items-center gap-1">
+                            <i class="fa-solid fa-star text-amber-400"></i>
+                            <span class="font-semibold text-gray-700"><?= number_format($p['avg_rating'], 1) ?></span>
+                            (<?= (int) $p['review_count'] ?>)
                         </span>
-                    <?php endforeach; ?>
-                    <?php if ($extraColorCount > 0): ?>
-                        <span class="text-[8px] md:text-[9px] px-1.5 py-0.5 rounded-full
-                                     bg-amber-50 text-amber-600 font-semibold border border-amber-100">
-                            +<?= $extraColorCount ?>
-                        </span>
+                    <?php endif; ?>
+                    <?php if (!empty($p['total_sold']) && $p['total_sold'] > 0): ?>
+                        <span><?= formatSoldCount($p['total_sold']) ?> sold</span>
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
 
-                <div class="flex items-center gap-2 mb-1 flex-wrap">
-        <?php if (!empty($p['review_count']) && $p['review_count'] > 0): ?>
-            <div class="flex items-center gap-1">
-                <i class="fa-solid fa-star text-amber-400 text-[9px] md:text-[10px]"></i>
-                <span class="text-[9px] md:text-[10px] font-semibold text-gray-700">
-                    <?= number_format($p['avg_rating'], 1) ?>
-                </span>
-                <span class="text-[8px] md:text-[9px] text-gray-400">
-                    (<?= (int) $p['review_count'] ?>)
-                </span>
-            </div>
-        <?php endif; ?>
-        <?php if (!empty($p['total_sold']) && $p['total_sold'] > 0): ?>
-            <span class="text-[8px] md:text-[9px] text-gray-400">
-                <?= formatSoldCount($p['total_sold']) ?> sold
-            </span>
-        <?php endif; ?>
-    </div>
-
-
-            <div class="mt-1 md:mt-2">
-                <?php $min = floatval($p['min_price'] ?? 0); $max = floatval($p['max_price'] ?? 0); ?>
-                <?php if ($min > 0 || $max > 0): ?>
-                    <span class="text-[10px] md:text-sm font-semibold text-gray-800">
-                        ₱<?= number_format($min, 2) ?>
-                        <?= $min !== $max ? ' – ₱' . number_format($max, 2) : '' ?>
-                    </span>
+            <!-- Price + stock -->
+            <div class="mt-auto pt-3">
+                <?php if ($hasPrice): ?>
+                    <?php if ($priceVaries): ?>
+                        <p class="text-[10px] md:text-[11px] text-gray-400 leading-none mb-1">From</p>
+                    <?php endif; ?>
+                    <p class="flex flex-wrap items-baseline gap-x-1.5 leading-tight">
+                        <span class="text-base md:text-lg font-bold tracking-tight <?= $bestDiscount > 0 ? 'text-red-600' : 'text-gray-900' ?>">
+                            ₱<?= number_format($bestFinal, 2) ?>
+                        </span>
+                        <?php if ($bestDiscount > 0): ?>
+                            <span class="text-[11px] md:text-xs text-gray-400 line-through">₱<?= number_format($bestOriginal, 2) ?></span>
+                        <?php endif; ?>
+                    </p>
+                    <p class="mt-1 inline-flex items-center gap-1.5 text-[11px] md:text-xs
+                              <?= $cardTotalStock <= 0 ? 'text-gray-400' : ($cardTotalStock <= 5 ? 'text-amber-600' : 'text-emerald-600') ?>">
+                        <span class="w-1.5 h-1.5 rounded-full
+                              <?= $cardTotalStock <= 0 ? 'bg-gray-400' : ($cardTotalStock <= 5 ? 'bg-amber-500' : 'bg-emerald-500') ?>"></span>
+                        <?php if ($cardTotalStock <= 0): ?>
+                            Out of stock
+                        <?php elseif ($cardTotalStock <= 5): ?>
+                            Only <?= $cardTotalStock ?> left
+                        <?php else: ?>
+                            In stock
+                        <?php endif; ?>
+                    </p>
                 <?php else: ?>
-                    <span class="text-[10px] md:text-xs text-gray-400 italic">Price not set</span>
+                    <p class="text-sm font-semibold text-gray-400">Price not yet available</p>
                 <?php endif; ?>
             </div>
-
-            <p class="text-[10px] md:text-xs mt-1 mb-1.5 md:mb-2">
-                <?php if ($cardTotalStock <= 0): ?>
-                    <span class="text-red-500 font-medium">
-                        <i class="fa-solid fa-circle-exclamation mr-1"></i>Out of stock
-                    </span>
-                <?php elseif ($cardTotalStock <= 5): ?>
-                    <span class="text-amber-600 font-medium">
-                        <i class="fa-solid fa-triangle-exclamation mr-1"></i><?= $cardTotalStock ?> left
-                    </span>
-                <?php else: ?>
-                    <span class="text-green-600">
-                        <i class="fa-solid fa-circle-check mr-1"></i><?= $cardTotalStock ?> in stock
-                    </span>
-                <?php endif; ?>
-            </p>
-
-            <button type="button"
-                onclick="event.preventDefault(); event.stopPropagation(); openAddToCart(<?= $p['id'] ?>)"
-                class="mt-1.5 md:mt-2 w-full py-1.5 text-[10px] md:text-xs font-semibold rounded-lg
-                       bg-amber-500 hover:bg-amber-600 text-white transition">
-                <i class="fa-solid fa-cart-plus mr-1"></i> Add to Cart
-            </button>
         </div>
     </a>
     <?php endforeach; ?>
@@ -392,41 +472,46 @@ $html = ob_get_clean();
 // ── Render pagination separately ─────────────────────────────────────────────
 ob_start();
 if ($totalPages > 1): ?>
-    <div class="flex items-center justify-center gap-1.5 mt-8">
-        <button type="button" data-page="<?= $page - 1 ?>"
-            class="page-btn w-8 h-8 flex items-center justify-center rounded-lg border text-xs transition
-                   <?= $page > 1
-                       ? 'border-gray-200 text-gray-500 hover:bg-amber-50 hover:border-amber-300'
-                       : 'border-gray-100 text-gray-300 cursor-not-allowed pointer-events-none' ?>"
-            <?= $page <= 1 ? 'disabled' : '' ?>>
-            <i class="fa-solid fa-chevron-left"></i>
-        </button>
+    <nav class="flex items-center justify-center gap-1.5 mt-8" aria-label="Pagination">
+        <?php if ($page > 1): ?>
+            <a href="<?= htmlspecialchars(buildPageUrl($pageBaseQuery, $page - 1)) ?>" data-page="<?= $page - 1 ?>" rel="prev" aria-label="Previous page"
+                class="page-btn w-8 h-8 flex items-center justify-center rounded-lg border text-xs transition border-gray-200 text-gray-500 hover:bg-amber-50 hover:border-amber-300">
+                <i class="fa-solid fa-chevron-left"></i>
+            </a>
+        <?php else: ?>
+            <span class="w-8 h-8 flex items-center justify-center rounded-lg border text-xs border-gray-100 text-gray-300" aria-hidden="true">
+                <i class="fa-solid fa-chevron-left"></i>
+            </span>
+        <?php endif; ?>
 
         <?php for ($i = 1; $i <= $totalPages; $i++): ?>
-            <button type="button" data-page="<?= $i ?>"
-                class="page-btn w-8 h-8 flex items-center justify-center rounded-lg text-xs font-semibold transition
-                       <?= $i === $page
-                           ? 'bg-amber-500 text-white'
-                           : 'border border-gray-200 text-gray-500 hover:bg-amber-50 hover:border-amber-300' ?>">
-                <?= $i ?>
-            </button>
+            <?php if ($i === $page): ?>
+                <span class="w-8 h-8 flex items-center justify-center rounded-lg text-xs font-semibold bg-amber-500 text-white" aria-current="page"><?= $i ?></span>
+            <?php else: ?>
+                <a href="<?= htmlspecialchars(buildPageUrl($pageBaseQuery, $i)) ?>" data-page="<?= $i ?>"
+                    class="page-btn w-8 h-8 flex items-center justify-center rounded-lg text-xs font-semibold transition border border-gray-200 text-gray-500 hover:bg-amber-50 hover:border-amber-300"><?= $i ?></a>
+            <?php endif; ?>
         <?php endfor; ?>
 
-        <button type="button" data-page="<?= $page + 1 ?>"
-            class="page-btn w-8 h-8 flex items-center justify-center rounded-lg border text-xs transition
-                   <?= $page < $totalPages
-                       ? 'border-gray-200 text-gray-500 hover:bg-amber-50 hover:border-amber-300'
-                       : 'border-gray-100 text-gray-300 cursor-not-allowed pointer-events-none' ?>"
-            <?= $page >= $totalPages ? 'disabled' : '' ?>>
-            <i class="fa-solid fa-chevron-right"></i>
-        </button>
-    </div>
+        <?php if ($page < $totalPages): ?>
+            <a href="<?= htmlspecialchars(buildPageUrl($pageBaseQuery, $page + 1)) ?>" data-page="<?= $page + 1 ?>" rel="next" aria-label="Next page"
+                class="page-btn w-8 h-8 flex items-center justify-center rounded-lg border text-xs transition border-gray-200 text-gray-500 hover:bg-amber-50 hover:border-amber-300">
+                <i class="fa-solid fa-chevron-right"></i>
+            </a>
+        <?php else: ?>
+            <span class="w-8 h-8 flex items-center justify-center rounded-lg border text-xs border-gray-100 text-gray-300" aria-hidden="true">
+                <i class="fa-solid fa-chevron-right"></i>
+            </span>
+        <?php endif; ?>
+    </nav>
 <?php endif;
 $paginationHtml = ob_get_clean();
 
-echo json_encode([
-    'html'         => $html,
-    'pagination'   => $paginationHtml,
-    'total'        => $totalProducts,
-    'product_data' => $productDataForJs,
-]);
+if (!defined('NH_SHOP_EMBED')) {
+    echo json_encode([
+        'html'         => $html,
+        'pagination'   => $paginationHtml,
+        'total'        => $totalProducts,
+        'product_data' => $productDataForJs,
+    ]);
+}

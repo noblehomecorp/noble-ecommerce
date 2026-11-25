@@ -36,7 +36,7 @@ $SELF = BASE_URL . '/ps-updateproductlist?id=' . $productId;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_product'])) {
     $postedToken = $_POST['form_token'] ?? '';
-    $validToken  = $_SESSION['ps_update_token'][$productId] ?? '';
+    $validToken = $_SESSION['ps_update_token'][$productId] ?? '';
 
     if ($postedToken === '' || $validToken === '' || !hash_equals($validToken, $postedToken)) {
         $error = 'This form was already submitted or is out of date. The latest product data has been reloaded — please review and save again.';
@@ -163,7 +163,8 @@ if (
         <?php endif; ?>
 
         <!-- Step Progress Bar -->
-        <div class="flex items-center gap-0 mb-6 select-none bg-white border border-gray-200 rounded-lg px-5 py-4" id="step-bar">
+        <div class="flex items-center gap-0 mb-6 select-none bg-white border border-gray-200 rounded-lg px-5 py-4"
+            id="step-bar">
             <?php
             $steps = ['Product Info', 'Colors', 'Variants', 'Specifications', 'Gallery', 'Review'];
             foreach ($steps as $si => $sLabel):
@@ -182,8 +183,7 @@ if (
                         </span>
                     </div>
                     <?php if ($si < count($steps) - 1): ?>
-                        <div class="flex-1 h-px mx-3 transition-all duration-300 bg-gray-200"
-                            id="step-line-<?= $num ?>"></div>
+                        <div class="flex-1 h-px mx-3 transition-all duration-300 bg-gray-200" id="step-line-<?= $num ?>"></div>
                     <?php endif; ?>
                 </div>
             <?php endforeach; ?>
@@ -307,41 +307,51 @@ if (
                                 : ((count($dbColors) === 1 && ($dbColors[0]['colorname'] ?? '') === 'Default') ? 'sizes' : 'variants');
                             ?>
                             <!-- Hidden: ang radio buttons sa ibaba ang kumokontrol dito -->
-                            <input type="checkbox" id="simple-product-toggle" class="hidden"
-                                <?= $isSimpleProduct ? 'checked' : '' ?> onchange="onToggleSimpleProduct(this)">
+                            <input type="checkbox" id="simple-product-toggle" class="hidden" <?= $isSimpleProduct ? 'checked' : '' ?> onchange="onToggleSimpleProduct(this)">
                             <p class="text-xs font-semibold text-gray-700 mb-2">Product type</p>
                             <div class="grid grid-cols-3 gap-3 max-w-2xl" id="product-type-group">
-                                <label class="nh-type-card cursor-pointer flex items-start gap-3 p-3 rounded-md border bg-white transition"
+                                <label
+                                    class="nh-type-card cursor-pointer flex items-start gap-3 p-3 rounded-md border bg-white transition"
                                     data-type="variants">
-                                    <input type="radio" name="nh_product_type" value="variants" class="mt-0.5 text-orange-600 focus:ring-orange-500"
+                                    <input type="radio" name="nh_product_type" value="variants"
+                                        class="mt-0.5 text-orange-600 focus:ring-orange-500"
                                         onchange="setProductType(this.value)" <?= ($nhInitialType) === 'variants' ? 'checked' : '' ?>>
                                     <span class="min-w-0">
                                         <span class="flex items-center gap-1.5 text-xs font-semibold text-gray-900">
-                                            <i class="fa-solid fa-palette text-[11px] text-gray-500"></i> Colors &amp; sizes
+                                            <i class="fa-solid fa-palette text-[11px] text-gray-500"></i> Colors &amp;
+                                            sizes
                                         </span>
-                                        <span class="block text-[11px] text-gray-500 mt-0.5">Multiple colors and sizes</span>
+                                        <span class="block text-[11px] text-gray-500 mt-0.5">Multiple colors and
+                                            sizes</span>
                                     </span>
                                 </label>
-                                <label class="nh-type-card cursor-pointer flex items-start gap-3 p-3 rounded-md border bg-white transition"
+                                <label
+                                    class="nh-type-card cursor-pointer flex items-start gap-3 p-3 rounded-md border bg-white transition"
                                     data-type="sizes">
-                                    <input type="radio" name="nh_product_type" value="sizes" class="mt-0.5 text-orange-600 focus:ring-orange-500"
+                                    <input type="radio" name="nh_product_type" value="sizes"
+                                        class="mt-0.5 text-orange-600 focus:ring-orange-500"
                                         onchange="setProductType(this.value)" <?= ($nhInitialType) === 'sizes' ? 'checked' : '' ?>>
                                     <span class="min-w-0">
                                         <span class="flex items-center gap-1.5 text-xs font-semibold text-gray-900">
-                                            <i class="fa-solid fa-ruler-combined text-[11px] text-gray-500"></i> Sizes only
+                                            <i class="fa-solid fa-ruler-combined text-[11px] text-gray-500"></i> Sizes
+                                            only
                                         </span>
-                                        <span class="block text-[11px] text-gray-500 mt-0.5">No colors, multiple sizes</span>
+                                        <span class="block text-[11px] text-gray-500 mt-0.5">No colors, multiple
+                                            sizes</span>
                                     </span>
                                 </label>
-                                <label class="nh-type-card cursor-pointer flex items-start gap-3 p-3 rounded-md border bg-white transition"
+                                <label
+                                    class="nh-type-card cursor-pointer flex items-start gap-3 p-3 rounded-md border bg-white transition"
                                     data-type="simple">
-                                    <input type="radio" name="nh_product_type" value="simple" class="mt-0.5 text-orange-600 focus:ring-orange-500"
+                                    <input type="radio" name="nh_product_type" value="simple"
+                                        class="mt-0.5 text-orange-600 focus:ring-orange-500"
                                         onchange="setProductType(this.value)" <?= ($nhInitialType) === 'simple' ? 'checked' : '' ?>>
                                     <span class="min-w-0">
                                         <span class="flex items-center gap-1.5 text-xs font-semibold text-gray-900">
                                             <i class="fa-solid fa-box text-[11px] text-gray-500"></i> Simple product
                                         </span>
-                                        <span class="block text-[11px] text-gray-500 mt-0.5">Single item (one SKU)</span>
+                                        <span class="block text-[11px] text-gray-500 mt-0.5">Single item (one
+                                            SKU)</span>
                                     </span>
                                 </label>
                             </div>
@@ -363,19 +373,23 @@ if (
                                 <!-- Stock shown when the page loaded — the handler only applies the CHANGE,
                                      so orders placed while this page was open are not undone. -->
                                 <input type="hidden" name="size_stock_original[0][0]"
-                                    value="<?= $simpleVariantId ? htmlspecialchars((string) $simpleStock) : '' ?>" <?= $isSimpleProduct ? '' : 'disabled' ?>>
+                                    value="<?= $simpleVariantId ? htmlspecialchars((string) $simpleStock) : '' ?>"
+                                    <?= $isSimpleProduct ? '' : 'disabled' ?>>
 
                                 <div class="grid grid-cols-7 gap-3">
                                     <div>
-                                        <label class="block text-[11px] text-gray-600 font-semibold mb-1">Price (₱)</label>
+                                        <label class="block text-[11px] text-gray-600 font-semibold mb-1">Price
+                                            (₱)</label>
                                         <input type="number" name="size_price[0][0]" min="0" step="0.01"
                                             value="<?= htmlspecialchars((string) $simplePrice) ?>" <?= $isSimpleProduct ? '' : 'disabled' ?>
                                             class="w-full px-2.5 h-9 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/5 transition">
                                     </div>
                                     <div>
-                                        <label class="block text-[11px] text-gray-600 font-semibold mb-1">Discount (%)</label>
+                                        <label class="block text-[11px] text-gray-600 font-semibold mb-1">Discount
+                                            (%)</label>
                                         <input type="number" name="size_discount[0][0]" min="0" max="100" step="0.01"
-                                            value="<?= htmlspecialchars((string) $simpleDiscount) ?>" <?= $isSimpleProduct ? '' : 'disabled' ?>
+                                            value="<?= htmlspecialchars((string) $simpleDiscount) ?>"
+                                            <?= $isSimpleProduct ? '' : 'disabled' ?>
                                             class="w-full px-2.5 h-9 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/5 transition">
                                     </div>
                                     <div>
@@ -407,7 +421,9 @@ if (
                                         <select name="size_dimension_unit[0][0]" <?= $isSimpleProduct ? '' : 'disabled' ?>
                                             class="w-full px-2 h-9 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/5 transition">
                                             <?php foreach (['mm', 'cm', 'm', 'inches'] as $u): ?>
-                                                <option value="<?= $u ?>" <?= $simpleDimUnit === $u ? 'selected' : '' ?>><?= $u ?></option>
+                                                <option value="<?= $u ?>" <?= $simpleDimUnit === $u ? 'selected' : '' ?>>
+                                                    <?= $u ?>
+                                                </option>
                                             <?php endforeach; ?>
                                         </select>
                                     </div>
@@ -420,11 +436,14 @@ if (
                                             class="w-full px-2.5 h-9 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/5 transition">
                                     </div>
                                     <div>
-                                        <label class="block text-[11px] text-gray-600 font-semibold mb-1">W. Unit</label>
+                                        <label class="block text-[11px] text-gray-600 font-semibold mb-1">W.
+                                            Unit</label>
                                         <select name="size_weight_unit[0][0]" <?= $isSimpleProduct ? '' : 'disabled' ?>
                                             class="w-full px-2 h-9 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/5 transition">
                                             <?php foreach (['kg', 'g', 'lbs', 'oz'] as $u): ?>
-                                                <option value="<?= $u ?>" <?= $simpleWeightUnit === $u ? 'selected' : '' ?>><?= $u ?></option>
+                                                <option value="<?= $u ?>" <?= $simpleWeightUnit === $u ? 'selected' : '' ?>>
+                                                    <?= $u ?>
+                                                </option>
                                             <?php endforeach; ?>
                                         </select>
                                     </div>
@@ -433,7 +452,11 @@ if (
                         </div>
                     </div>
                 </div>
-                <div class="flex justify-end">
+                <div class="flex justify-end gap-2">
+                    <button type="submit"
+                        class="h-10 px-5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
+                        <i class="fa-solid fa-floppy-disk"></i> Save
+                    </button>
                     <button type="button" onclick="goNextFromStep1()"
                         class="h-10 px-5 bg-gray-900 hover:bg-black text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
                         Next <i class="fa-solid fa-arrow-right text-xs"></i>
@@ -466,10 +489,16 @@ if (
                         class="h-10 px-4 border border-gray-300 bg-white text-gray-700 text-xs font-semibold rounded-md hover:bg-gray-50 transition flex items-center gap-2">
                         <i class="fa-solid fa-arrow-left text-xs"></i> Back
                     </button>
-                    <button type="button" onclick="goToStep(3)"
-                        class="h-10 px-5 bg-gray-900 hover:bg-black text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
-                        Next: Variants <i class="fa-solid fa-arrow-right text-xs"></i>
-                    </button>
+                    <div class="flex gap-2">
+                        <button type="submit"
+                            class="h-10 px-5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
+                            <i class="fa-solid fa-floppy-disk"></i> Save
+                        </button>
+                        <button type="button" onclick="goToStep(3)"
+                            class="h-10 px-5 bg-gray-900 hover:bg-black text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
+                            Next: Variants <i class="fa-solid fa-arrow-right text-xs"></i>
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -481,10 +510,16 @@ if (
                         class="h-10 px-4 border border-gray-300 bg-white text-gray-700 text-xs font-semibold rounded-md hover:bg-gray-50 transition flex items-center gap-2">
                         <i class="fa-solid fa-arrow-left text-xs"></i> Back
                     </button>
-                    <button type="button" onclick="goToStep(4)"
-                        class="h-10 px-5 bg-gray-900 hover:bg-black text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
-                        Next: Specifications <i class="fa-solid fa-arrow-right text-xs"></i>
-                    </button>
+                    <div class="flex gap-2">
+                        <button type="submit"
+                            class="h-10 px-5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
+                            <i class="fa-solid fa-floppy-disk"></i> Save
+                        </button>
+                        <button type="button" onclick="goToStep(4)"
+                            class="h-10 px-5 bg-gray-900 hover:bg-black text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
+                            Next: Specifications <i class="fa-solid fa-arrow-right text-xs"></i>
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -516,10 +551,16 @@ if (
                         class="h-10 px-4 border border-gray-300 bg-white text-gray-700 text-xs font-semibold rounded-md hover:bg-gray-50 transition flex items-center gap-2">
                         <i class="fa-solid fa-arrow-left text-xs"></i> Back
                     </button>
-                    <button type="button" onclick="goToStep(5)"
-                        class="h-10 px-5 bg-gray-900 hover:bg-black text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
-                        Next: Gallery <i class="fa-solid fa-arrow-right text-xs"></i>
-                    </button>
+                    <div class="flex gap-2">
+                        <button type="submit"
+                            class="h-10 px-5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
+                            <i class="fa-solid fa-floppy-disk"></i> Save
+                        </button>
+                        <button type="button" onclick="goToStep(5)"
+                            class="h-10 px-5 bg-gray-900 hover:bg-black text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
+                            Next: Gallery <i class="fa-solid fa-arrow-right text-xs"></i>
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -555,10 +596,16 @@ if (
                         class="h-10 px-4 border border-gray-300 bg-white text-gray-700 text-xs font-semibold rounded-md hover:bg-gray-50 transition flex items-center gap-2">
                         <i class="fa-solid fa-arrow-left text-xs"></i> Back
                     </button>
-                    <button type="button" onclick="goToStep(6)"
-                        class="h-10 px-5 bg-gray-900 hover:bg-black text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
-                        Next: Review <i class="fa-solid fa-arrow-right text-xs"></i>
-                    </button>
+                    <div class="flex gap-2">
+                        <button type="submit"
+                            class="h-10 px-5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
+                            <i class="fa-solid fa-floppy-disk"></i> Save
+                        </button>
+                        <button type="button" onclick="goToStep(6)"
+                            class="h-10 px-5 bg-gray-900 hover:bg-black text-white text-xs font-semibold rounded-md transition flex items-center gap-2">
+                            Next: Review <i class="fa-solid fa-arrow-right text-xs"></i>
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -1517,6 +1564,10 @@ if (
         }
 
         document.getElementById('productForm').addEventListener('submit', function (e) {
+            // Buuin muna ang variant rows kung hindi pa napupuntahan ang Step 3
+            if (!isSimpleProduct && !document.querySelector('[id^="variant-row-"]')) {
+                renderVariantsWrapper();
+            }
             if (!validateAllSteps()) {
                 e.preventDefault();
             }

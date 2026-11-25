@@ -5,6 +5,8 @@ include ROOT_PATH . '/network/connect.php';
 $uploadUrl = BASE_URL . '/uploads/';
 $searchQuery = trim($_GET['search'] ?? '');
 $saleOnly = isset($_GET['sale_only']) && $_GET['sale_only'] === '1';
+$newOnly = isset($_GET['new_only']) && $_GET['new_only'] === '1';
+$popularOnly = isset($_GET['popular_only']) && $_GET['popular_only'] === '1';
 
 // Read current filter values (for pre-checking UI only — products are fetched via AJAX)
 $selectedCategories = array_filter(array_map('trim', (array) ($_GET['categories'] ?? [])));
@@ -57,6 +59,68 @@ $priceBounds = $conn->query("SELECT MIN(pricesize) AS lo, MAX(pricesize) AS hi F
 $priceLo = floatval($priceBounds['lo'] ?? 0);
 $priceHi = floatval($priceBounds['hi'] ?? 0);
 
+// ── First page of products, rendered on the server ──────────────────────────
+// Google reads the page source, so the products must already be in the HTML
+// (before, the grid was empty until JavaScript loaded it).
+// Gives us: $html, $paginationHtml, $totalProducts, $productDataForJs, $products, $page
+define('NH_SHOP_EMBED', true);
+include ROOT_PATH . '/user/ui-page/backend/backend-page-8/shop-products.php';
+
+// ── SEO ─────────────────────────────────────────────────────────────────────
+include_once ROOT_PATH . '/user/navigation/seo-head.php';
+
+$seoCategory = count($selectedCategories) === 1 ? reset($selectedCategories) : null;
+// Filter combinations (color, size, price, sale…) make thousands of near-duplicate
+// URLs, so only the plain shop, a single category and their page numbers are indexed.
+$seoFiltered = $searchQuery !== '' || $saleOnly || $newOnly || $popularOnly
+    || !empty($selectedColors) || !empty($selectedSizes)
+    || $minPriceFilter !== null || $maxPriceFilter !== null
+    || count($selectedCategories) > 1;
+
+$canonicalQuery = [];
+if ($seoCategory !== null) $canonicalQuery['categories'] = [$seoCategory];
+if ($page > 1) $canonicalQuery['page'] = $page;
+$seoUrl = BASE_URL . '/shop' . ($canonicalQuery ? '?' . preg_replace('/%5B\d+%5D/', '%5B%5D', http_build_query($canonicalQuery)) : '');
+
+if ($searchQuery !== '') {
+    $seoTitle = 'Search results for "' . $searchQuery . '"';
+    $seoDesc  = 'Products matching "' . $searchQuery . '" at NobleHome Depot.';
+} elseif ($seoCategory !== null) {
+    $seoTitle = $seoCategory . ' – Shop Online' . ($page > 1 ? " (Page $page)" : '');
+    $seoDesc  = 'Shop ' . $seoCategory . ' at NobleHome Depot. See prices, colors, sizes and stock, and order online with delivery or store pickup.';
+} else {
+    $seoTitle = 'Shop Building Materials Online' . ($page > 1 ? " (Page $page)" : '');
+    $seoDesc  = 'Buy building materials online at NobleHome Depot: wall cladding, marine board, AAC blocks and more. Delivery or store pickup.';
+}
+
+// Share picture: first product on the page, otherwise the logo
+$seoImage = null;
+foreach ($products as $sp) {
+    if (!empty($sp['imageproduct'])) { $seoImage = $uploadUrl . $sp['imageproduct']; break; }
+}
+
+// Structured data: breadcrumb + the list of products on this page
+$crumbs = [
+    ['@type' => 'ListItem', 'position' => 1, 'name' => 'Home', 'item' => BASE_URL . '/'],
+    ['@type' => 'ListItem', 'position' => 2, 'name' => 'Shop', 'item' => BASE_URL . '/shop'],
+];
+if ($seoCategory !== null) {
+    $crumbs[] = ['@type' => 'ListItem', 'position' => 3, 'name' => $seoCategory, 'item' => $seoUrl];
+}
+$itemList = [];
+foreach (array_values($products) as $i => $sp) {
+    $itemList[] = [
+        '@type'    => 'ListItem',
+        'position' => ($page - 1) * $perPage + $i + 1,
+        'url'      => BASE_URL . '/mainproductview?id=' . (int) $sp['id'],
+        'name'     => $sp['name'],
+    ];
+}
+$seoJsonLd = [['@context' => 'https://schema.org', '@type' => 'BreadcrumbList', 'itemListElement' => $crumbs]];
+if ($itemList) {
+    $seoJsonLd[] = ['@context' => 'https://schema.org', '@type' => 'ItemList', 'itemListElement' => $itemList];
+}
+
 
 ?>
 <!DOCTYPE html>
@@ -65,7 +129,14 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Shop - NobleHome</title>
+    <?php nh_seo_head([
+        'title'       => $seoTitle,
+        'description' => $seoDesc,
+        'url'         => $seoUrl,
+        'image'       => $seoImage,
+        'robots'      => $seoFiltered ? 'noindex,follow' : 'index,follow',
+        'jsonld'      => $seoJsonLd,
+    ]); ?>
     <?php include ROOT_PATH . '/link/top.php'; ?>
 </head>
 
@@ -82,7 +153,8 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
     </div>
 
     <!-- Mobile filter backdrop -->
-    <div id="filterOverlay" class="fixed inset-0 bg-gray-900/40 z-[55] hidden md:hidden" onclick="closeFilterDrawer()"></div>
+    <div id="filterOverlay" class="fixed inset-0 bg-gray-900/40 z-[55] hidden md:hidden" onclick="closeFilterDrawer()">
+    </div>
 
     <main class="max-w-screen-xl w-full mx-auto px-3 md:px-4 py-4 md:py-6 pb-24 md:pb-10 flex-1">
 
@@ -91,19 +163,26 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
             <nav class="flex items-center gap-1.5 text-xs md:text-sm text-gray-500" aria-label="Breadcrumb">
                 <a href="<?= BASE_URL ?>" class="hover:text-gray-900 transition-colors">Home</a>
                 <span class="text-gray-300">/</span>
-                <span class="text-gray-900">Shop</span>
+                <?php if ($seoCategory !== null): ?>
+                    <a href="<?= BASE_URL ?>/shop" class="hover:text-gray-900 transition-colors">Shop</a>
+                    <span class="text-gray-300">/</span>
+                    <span class="text-gray-900"><?= htmlspecialchars($seoCategory) ?></span>
+                <?php else: ?>
+                    <span class="text-gray-900">Shop</span>
+                <?php endif; ?>
             </nav>
             <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-3 mt-3">
                 <div>
                     <h1 class="text-2xl md:text-[32px] font-bold tracking-tight text-gray-900 leading-tight">
-                        <?= $searchQuery !== '' ? 'Results for “' . htmlspecialchars($searchQuery) . '”' : 'Shop All Products' ?>
+                        <?= $searchQuery !== '' ? 'Results for “' . htmlspecialchars($searchQuery) . '”' : ($seoCategory !== null ? htmlspecialchars($seoCategory) : 'Shop All Products') ?>
                     </h1>
                     <p class="text-sm text-gray-500 mt-1">Building materials &amp; home essentials</p>
                 </div>
 
                 <!-- Realtime search -->
                 <div class="relative w-full md:w-80">
-                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none"></i>
+                    <i
+                        class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none"></i>
                     <input type="text" id="searchInput" value="<?= htmlspecialchars($searchQuery) ?>"
                         placeholder="Search products…" aria-label="Search products"
                         class="w-full h-10 pl-8 pr-9 text-sm border border-gray-300 rounded-md bg-white focus:outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/5">
@@ -118,8 +197,7 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
 
             <!-- ═══════════════ SIDEBAR FILTERS ═══════════════ -->
             <!-- Mobile: bottom sheet. Desktop (md+): sticky sidebar card. -->
-            <aside id="filterSidebar" aria-label="Filters"
-                class="fixed md:sticky inset-x-0 bottom-0 md:inset-auto md:top-36 z-[60] md:z-auto
+            <aside id="filterSidebar" aria-label="Filters" class="fixed md:sticky inset-x-0 bottom-0 md:inset-auto md:top-36 z-[60] md:z-auto
                        w-full md:w-64 shrink-0 max-h-[85vh] md:max-h-[calc(100vh-10rem)]
                        bg-white rounded-t-xl md:rounded-lg md:border md:border-gray-200
                        translate-y-full md:translate-y-0 transition-transform duration-300 ease-in-out
@@ -127,11 +205,13 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
 
                 <div class="flex items-center justify-between px-4 py-3 border-b border-gray-200 shrink-0">
                     <h2 class="flex items-center gap-2 text-sm font-semibold text-gray-900">Filters
-                        <span id="activeFilterCount" class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-gray-900 text-white text-[10px] font-bold items-center justify-center"></span>
+                        <span id="activeFilterCount"
+                            class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-gray-900 text-white text-[10px] font-bold items-center justify-center"></span>
                     </h2>
                     <div class="flex items-center gap-2">
                         <button type="button" id="clearFiltersBtn"
-                            class="text-xs font-medium text-gray-600 hover:text-gray-900 underline underline-offset-2">Clear all</button>
+                            class="text-xs font-medium text-gray-600 hover:text-gray-900 underline underline-offset-2">Clear
+                            all</button>
                         <button type="button" id="closeFilterBtn" onclick="closeFilterDrawer()" title="Close filters"
                             class="md:hidden w-8 h-8 flex items-center justify-center rounded-md text-gray-500 hover:bg-gray-100">
                             <i class="fa-solid fa-xmark"></i>
@@ -142,29 +222,71 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
                 <div class="nh-thin-scroll flex-1 overflow-y-auto">
 
                     <!-- Sale Only -->
-                    <label class="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-100 cursor-pointer hover:bg-gray-50">
+                    <label
+                        class="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-100 cursor-pointer hover:bg-gray-50">
                         <span class="flex items-center gap-2 text-sm font-medium text-gray-800">
                             <i class="fa-solid fa-tag text-xs text-red-500"></i> On sale only
                         </span>
                         <span class="relative shrink-0">
-                            <input type="checkbox" id="filter_sale_only" <?= $saleOnly ? 'checked' : '' ?> class="sr-only peer filter-input">
-                            <span class="block w-10 h-5 bg-gray-200 rounded-full peer-checked:bg-gray-900 transition-colors duration-200"></span>
-                            <span class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform duration-200 peer-checked:translate-x-5"></span>
+                            <input type="checkbox" id="filter_sale_only" <?= $saleOnly ? 'checked' : '' ?>
+                                class="sr-only peer filter-input">
+                            <span
+                                class="block w-10 h-5 bg-gray-200 rounded-full peer-checked:bg-gray-900 transition-colors duration-200"></span>
+                            <span
+                                class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform duration-200 peer-checked:translate-x-5"></span>
+                        </span>
+                    </label>
+
+                    <!-- New Arrivals Only -->
+                    <label
+                        class="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-100 cursor-pointer hover:bg-gray-50">
+                        <span class="flex items-center gap-2 text-sm font-medium text-gray-800">
+                            <i class="fa-solid fa-bolt text-xs text-emerald-500"></i> New arrivals
+                        </span>
+                        <span class="relative shrink-0">
+                            <input type="checkbox" id="filter_new_only" <?= $newOnly ? 'checked' : '' ?>
+                                class="sr-only peer filter-input">
+                            <span
+                                class="block w-10 h-5 bg-gray-200 rounded-full peer-checked:bg-gray-900 transition-colors duration-200"></span>
+                            <span
+                                class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform duration-200 peer-checked:translate-x-5"></span>
+                        </span>
+                    </label>
+
+                    <!-- Most Popular Only -->
+                    <label
+                        class="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-100 cursor-pointer hover:bg-gray-50">
+                        <span class="flex items-center gap-2 text-sm font-medium text-gray-800">
+                            <i class="fa-solid fa-fire text-xs text-orange-500"></i> Most popular
+                        </span>
+                        <span class="relative shrink-0">
+                            <input type="checkbox" id="filter_popular_only" <?= $popularOnly ? 'checked' : '' ?>
+                                class="sr-only peer filter-input">
+                            <span
+                                class="block w-10 h-5 bg-gray-200 rounded-full peer-checked:bg-gray-900 transition-colors duration-200"></span>
+                            <span
+                                class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform duration-200 peer-checked:translate-x-5"></span>
                         </span>
                     </label>
 
                     <?php if (!empty($availableCategories)): ?>
                         <div class="nh-filter-sec border-b border-gray-100" data-open="0">
-                            <button type="button" class="nh-filter-head w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50" aria-expanded="false">
-                                <span class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-600">
+                            <button type="button"
+                                class="nh-filter-head w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50"
+                                aria-expanded="false">
+                                <span
+                                    class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-600">
                                     Category
-                                    <span class="nh-sec-count hidden min-w-[18px] h-[18px] px-1 rounded-full bg-gray-900 text-white text-[10px] font-bold normal-case tracking-normal items-center justify-center"></span>
+                                    <span
+                                        class="nh-sec-count hidden min-w-[18px] h-[18px] px-1 rounded-full bg-gray-900 text-white text-[10px] font-bold normal-case tracking-normal items-center justify-center"></span>
                                 </span>
-                                <i class="nh-chev fa-solid fa-chevron-up text-[10px] text-gray-400 transition-transform duration-200"></i>
+                                <i
+                                    class="nh-chev fa-solid fa-chevron-up text-[10px] text-gray-400 transition-transform duration-200"></i>
                             </button>
                             <div class="nh-filter-body nh-thin-scroll max-h-52 overflow-y-auto px-2 pb-3">
                                 <?php foreach ($availableCategories as $opt): ?>
-                                    <label class="flex items-center gap-2.5 px-2 py-1.5 rounded-md text-sm text-gray-700 cursor-pointer hover:bg-gray-50">
+                                    <label
+                                        class="flex items-center gap-2.5 px-2 py-1.5 rounded-md text-sm text-gray-700 cursor-pointer hover:bg-gray-50">
                                         <input type="checkbox" name="categories[]" value="<?= htmlspecialchars($opt) ?>"
                                             <?= in_array(mb_strtolower($opt), $selectedCategoriesLower) ? 'checked' : '' ?>
                                             class="w-4 h-4 rounded border-gray-300 accent-gray-900 filter-input shrink-0">
@@ -177,16 +299,22 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
 
                     <?php if (!empty($availableColors)): ?>
                         <div class="nh-filter-sec border-b border-gray-100" data-open="0">
-                            <button type="button" class="nh-filter-head w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50" aria-expanded="false">
-                                <span class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-600">
+                            <button type="button"
+                                class="nh-filter-head w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50"
+                                aria-expanded="false">
+                                <span
+                                    class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-600">
                                     Color
-                                    <span class="nh-sec-count hidden min-w-[18px] h-[18px] px-1 rounded-full bg-gray-900 text-white text-[10px] font-bold normal-case tracking-normal items-center justify-center"></span>
+                                    <span
+                                        class="nh-sec-count hidden min-w-[18px] h-[18px] px-1 rounded-full bg-gray-900 text-white text-[10px] font-bold normal-case tracking-normal items-center justify-center"></span>
                                 </span>
-                                <i class="nh-chev fa-solid fa-chevron-up text-[10px] text-gray-400 transition-transform duration-200"></i>
+                                <i
+                                    class="nh-chev fa-solid fa-chevron-up text-[10px] text-gray-400 transition-transform duration-200"></i>
                             </button>
                             <div class="nh-filter-body nh-thin-scroll max-h-52 overflow-y-auto px-2 pb-3">
                                 <?php foreach ($availableColors as $opt): ?>
-                                    <label class="flex items-center gap-2.5 px-2 py-1.5 rounded-md text-sm text-gray-700 cursor-pointer hover:bg-gray-50">
+                                    <label
+                                        class="flex items-center gap-2.5 px-2 py-1.5 rounded-md text-sm text-gray-700 cursor-pointer hover:bg-gray-50">
                                         <input type="checkbox" name="colors[]" value="<?= htmlspecialchars($opt) ?>"
                                             <?= in_array(mb_strtolower($opt), $selectedColorsLower) ? 'checked' : '' ?>
                                             class="w-4 h-4 rounded border-gray-300 accent-gray-900 filter-input shrink-0">
@@ -199,16 +327,22 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
 
                     <?php if (!empty($availableSizes)): ?>
                         <div class="nh-filter-sec border-b border-gray-100" data-open="0">
-                            <button type="button" class="nh-filter-head w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50" aria-expanded="false">
-                                <span class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-600">
+                            <button type="button"
+                                class="nh-filter-head w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50"
+                                aria-expanded="false">
+                                <span
+                                    class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-600">
                                     Size
-                                    <span class="nh-sec-count hidden min-w-[18px] h-[18px] px-1 rounded-full bg-gray-900 text-white text-[10px] font-bold normal-case tracking-normal items-center justify-center"></span>
+                                    <span
+                                        class="nh-sec-count hidden min-w-[18px] h-[18px] px-1 rounded-full bg-gray-900 text-white text-[10px] font-bold normal-case tracking-normal items-center justify-center"></span>
                                 </span>
-                                <i class="nh-chev fa-solid fa-chevron-up text-[10px] text-gray-400 transition-transform duration-200"></i>
+                                <i
+                                    class="nh-chev fa-solid fa-chevron-up text-[10px] text-gray-400 transition-transform duration-200"></i>
                             </button>
                             <div class="nh-filter-body nh-thin-scroll max-h-52 overflow-y-auto px-2 pb-3">
                                 <?php foreach ($availableSizes as $opt): ?>
-                                    <label class="flex items-center gap-2.5 px-2 py-1.5 rounded-md text-sm text-gray-700 cursor-pointer hover:bg-gray-50">
+                                    <label
+                                        class="flex items-center gap-2.5 px-2 py-1.5 rounded-md text-sm text-gray-700 cursor-pointer hover:bg-gray-50">
                                         <input type="checkbox" name="sizes[]" value="<?= htmlspecialchars($opt) ?>"
                                             <?= in_array(mb_strtolower($opt), $selectedSizesLower) ? 'checked' : '' ?>
                                             class="w-4 h-4 rounded border-gray-300 accent-gray-900 filter-input shrink-0">
@@ -221,17 +355,22 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
 
                     <!-- Price -->
                     <div class="nh-filter-sec" data-open="0">
-                        <button type="button" class="nh-filter-head w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50" aria-expanded="false">
+                        <button type="button"
+                            class="nh-filter-head w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50"
+                            aria-expanded="false">
                             <span class="text-xs font-semibold uppercase tracking-wider text-gray-600">Price</span>
-                            <i class="nh-chev fa-solid fa-chevron-up text-[10px] text-gray-400 transition-transform duration-200"></i>
+                            <i
+                                class="nh-chev fa-solid fa-chevron-up text-[10px] text-gray-400 transition-transform duration-200"></i>
                         </button>
                         <div class="nh-filter-body px-4 pb-4">
                             <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                                 <label class="block">
                                     <span class="block text-[11px] text-gray-500 mb-1">Min</span>
                                     <span class="relative block">
-                                        <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">₱</span>
-                                        <input type="number" id="filter_min_price" aria-label="Minimum price" placeholder="0"
+                                        <span
+                                            class="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">₱</span>
+                                        <input type="number" id="filter_min_price" aria-label="Minimum price"
+                                            placeholder="0"
                                             value="<?= $minPriceFilter !== null ? htmlspecialchars((string) $minPriceFilter) : '' ?>"
                                             min="0" step="0.01"
                                             class="nh-num w-full h-10 pl-6 pr-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:border-gray-900 filter-input">
@@ -241,8 +380,10 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
                                 <label class="block">
                                     <span class="block text-[11px] text-gray-500 mb-1">Max</span>
                                     <span class="relative block">
-                                        <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">₱</span>
-                                        <input type="number" id="filter_max_price" aria-label="Maximum price" placeholder="Any"
+                                        <span
+                                            class="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">₱</span>
+                                        <input type="number" id="filter_max_price" aria-label="Maximum price"
+                                            placeholder="Any"
                                             value="<?= $maxPriceFilter !== null ? htmlspecialchars((string) $maxPriceFilter) : '' ?>"
                                             min="0" step="0.01"
                                             class="nh-num w-full h-10 pl-6 pr-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:border-gray-900 filter-input">
@@ -268,14 +409,15 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
             <!-- ═══════════════ PRODUCT AREA ═══════════════ -->
             <section class="flex-1 flex flex-col min-w-0 w-full">
 
-                <!-- Toolbar -->
-                <div class="flex items-center justify-between gap-3 bg-white border border-gray-200 rounded-lg px-3 md:px-4 py-2.5 mb-4">
+                <!-- Toolbar (mobile lang: Filters button) -->
+                <div
+                    class="md:hidden flex items-center justify-between gap-3 bg-white border border-gray-200 rounded-lg px-3 py-2.5 mb-4">
                     <button type="button" id="openFilterBtn"
-                        class="md:hidden inline-flex items-center gap-2 h-9 px-3 rounded-md border border-gray-300 text-sm font-medium text-gray-800">
+                        class="inline-flex items-center gap-2 h-9 px-3 rounded-md border border-gray-300 text-sm font-medium text-gray-800">
                         <i class="fa-solid fa-sliders text-xs"></i> Filters
-                        <span id="activeFilterCountMobile" class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-gray-900 text-white text-[10px] font-bold items-center justify-center"></span>
+                        <span id="activeFilterCountMobile"
+                            class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-gray-900 text-white text-[10px] font-bold items-center justify-center"></span>
                     </button>
-                    <p id="resultsLabel" class="hidden md:block text-sm text-gray-600">Loading products…</p>
                 </div>
 
                 <!-- Active filter chips -->
@@ -284,25 +426,29 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
                 <!-- Product grid (populated by AJAX) -->
                 <div id="products-area"
                     class="flex-1 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-x-3 gap-y-6 md:gap-x-4 content-start">
+                    <?= $html ?>
                 </div>
 
                 <!-- Pagination -->
-                <div id="pagination-area" class="mt-8"></div>
+                <div id="pagination-area" class="mt-8"><?= $paginationHtml ?></div>
             </section>
         </div>
     </main>
 
     <!-- ═══════════════ ADD TO CART MODAL ═══════════════ -->
-    <div id="addToCartModal" class="fixed inset-0 z-[80] hidden items-end sm:items-center justify-center bg-gray-900/50 p-0 sm:p-4"
+    <div id="addToCartModal"
+        class="fixed inset-0 z-[80] hidden items-end sm:items-center justify-center bg-gray-900/50 p-0 sm:p-4"
         onclick="closeModalBackdrop(event)">
-        <div class="bg-white rounded-t-xl sm:rounded-lg w-full sm:max-w-md shadow-xl relative overflow-hidden" onclick="event.stopPropagation()">
+        <div class="bg-white rounded-t-xl sm:rounded-lg w-full sm:max-w-md shadow-xl relative overflow-hidden"
+            onclick="event.stopPropagation()">
 
             <div class="flex gap-4 p-5 border-b border-gray-100">
                 <div id="modalProductImage"
-                    class="w-20 h-20 rounded-md bg-gray-100 overflow-hidden flex items-center justify-center border border-gray-200 shrink-0">
+                    class="w-24 h-24 rounded-md bg-gray-100 overflow-hidden flex items-center justify-center border border-gray-200 shrink-0">
                 </div>
                 <div class="min-w-0 flex-1 pr-6">
                     <h3 id="modalProductName" class="text-sm font-semibold text-gray-900 leading-snug"></h3>
+                    <p id="modalColorLabel" class="hidden text-xs text-gray-500 mt-0.5"></p>
                     <div class="flex flex-wrap items-center gap-2 mt-1.5">
                         <p id="modalProductPrice" class="text-lg font-bold text-gray-900"></p>
                         <span id="modalPromoTimer" style="display:none;"
@@ -336,7 +482,8 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
                             class="w-10 h-10 flex items-center justify-center text-gray-700 hover:bg-gray-50 transition">
                             <i class="fa-solid fa-minus text-xs"></i>
                         </button>
-                        <input type="number" id="modalQtyInput" value="1" min="1" inputmode="numeric" aria-label="Quantity"
+                        <input type="number" id="modalQtyInput" value="1" min="1" inputmode="numeric"
+                            aria-label="Quantity"
                             class="qty-input w-14 h-10 text-center text-sm font-semibold text-gray-900 border-x border-gray-300 focus:outline-none focus:bg-gray-50">
                         <button type="button" onclick="modalChangeQty(1)" aria-label="Increase quantity"
                             class="w-10 h-10 flex items-center justify-center text-gray-700 hover:bg-gray-50 transition">
@@ -377,15 +524,37 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
         }
 
         .nh-num::-webkit-inner-spin-button,
-        .nh-num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-        .nh-num { -moz-appearance: textfield; appearance: textfield; }
+        .nh-num::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
 
-        .nh-filter-sec[data-open="0"] .nh-filter-body { display: none; }
-        .nh-filter-sec[data-open="0"] .nh-chev { transform: rotate(180deg); }
+        .nh-num {
+            -moz-appearance: textfield;
+            appearance: textfield;
+        }
 
-        .nh-thin-scroll { scrollbar-width: thin; scrollbar-color: #d1d5db transparent; }
-        .nh-thin-scroll::-webkit-scrollbar { width: 6px; }
-        .nh-thin-scroll::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 9999px; }
+        .nh-filter-sec[data-open="0"] .nh-filter-body {
+            display: none;
+        }
+
+        .nh-filter-sec[data-open="0"] .nh-chev {
+            transform: rotate(180deg);
+        }
+
+        .nh-thin-scroll {
+            scrollbar-width: thin;
+            scrollbar-color: #d1d5db transparent;
+        }
+
+        .nh-thin-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .nh-thin-scroll::-webkit-scrollbar-thumb {
+            background: #d1d5db;
+            border-radius: 9999px;
+        }
 
         /* Selected option buttons sa modal */
         #addToCartModal .opt-selected {
@@ -401,11 +570,12 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
         const ADD_TO_CART_URL = <?= json_encode(BASE_URL . '/cartadd') ?>;
         const PRODUCTS_URL = <?= json_encode(BASE_URL . '/shop-products') ?>;   // AJAX endpoint
         const SAVE_PRODUCT_URL = <?= json_encode(BASE_URL . '/savedproduct') ?>;
+        const UPLOAD_URL = <?= json_encode($uploadUrl) ?>;
         const LOW_STOCK_THRESHOLD = 5;
         let promoInterval = null;
 
         // Merged from every AJAX response — persists across page changes
-        let PRODUCT_DATA = {};
+        let PRODUCT_DATA = <?= json_encode((object) $productDataForJs, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 
         // ── State ─────────────────────────────────────────────────────────────────────
         let currentPage = <?= max(1, intval($_GET['page'] ?? 1)) ?>;
@@ -468,6 +638,8 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
             if (search) params.set('search', search);
 
             if (document.getElementById('filter_sale_only').checked) params.set('sale_only', '1');
+            if (document.getElementById('filter_new_only').checked) params.set('new_only', '1');
+            if (document.getElementById('filter_popular_only').checked) params.set('popular_only', '1');
 
             document.querySelectorAll('input[name="categories[]"]:checked')
                 .forEach(el => params.append('categories[]', el.value));
@@ -481,7 +653,7 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
             if (minP) params.set('min_price', minP);
             if (maxP) params.set('max_price', maxP);
 
-            params.set('page', page);
+            if (page > 1) params.set('page', page);
             return params;
         }
 
@@ -521,11 +693,12 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
             spinner.classList.remove('hidden');
 
             // Keep URL in sync (browser history) without reload
-            const newUrl = window.location.pathname + '?' + params.toString();
+            const qs = params.toString();
+            const newUrl = window.location.pathname + (qs ? '?' + qs : '');
             history.replaceState(null, '', newUrl);
 
             try {
-                const res = await fetch(PRODUCTS_URL + '?' + params.toString(), {
+                const res = await fetch(PRODUCTS_URL + (qs ? '?' + qs : ''), {
                     signal: fetchController.signal
                 });
                 const data = await res.json();
@@ -545,20 +718,7 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
                 startPromoTimers();
                 updateResultsUi(data);
 
-                const paginationArea = document.getElementById('pagination-area');
-                paginationArea.innerHTML = data.pagination ?? '';
-
-                // Bind pagination buttons
-                paginationArea.querySelectorAll('.page-btn').forEach(btn => {
-                    btn.addEventListener('click', () => {
-                        const pg = parseInt(btn.dataset.page);
-                        if (!isNaN(pg)) {
-                            currentPage = pg;
-                            fetchProducts(pg, true);
-                            window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }
-                    });
-                });
+                document.getElementById('pagination-area').innerHTML = data.pagination ?? '';
             } catch (err) {
                 if (err.name === 'AbortError') return;   // superseded request — ignore
                 area.innerHTML = `<div class="col-span-full text-center py-16 bg-white border border-gray-200 rounded-lg">
@@ -569,6 +729,20 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
                 spinner.classList.add('hidden');
             }
         }
+
+        // Pagination links are real <a href> links (Google follows them);
+        // for visitors we load the page with AJAX instead of a full reload.
+        document.getElementById('pagination-area').addEventListener('click', (e) => {
+            const link = e.target.closest('a.page-btn');
+            if (!link) return;
+            e.preventDefault();
+            const pg = parseInt(link.dataset.page);
+            if (!isNaN(pg)) {
+                currentPage = pg;
+                fetchProducts(pg, true);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        });
 
         // ── Debounce helper ───────────────────────────────────────────────────────────
         function debounce(fn, delay) {
@@ -646,6 +820,10 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
 
             if (document.getElementById('filter_sale_only').checked)
                 add('On sale', () => { document.getElementById('filter_sale_only').checked = false; });
+            if (document.getElementById('filter_new_only').checked)
+                add('New arrivals', () => { document.getElementById('filter_new_only').checked = false; });
+            if (document.getElementById('filter_popular_only').checked)
+                add('Most popular', () => { document.getElementById('filter_popular_only').checked = false; });
             ['categories', 'colors', 'sizes'].forEach(group => {
                 document.querySelectorAll(`input[name="${group}[]"]:checked`).forEach(el =>
                     add(el.value, () => { el.checked = false; }));
@@ -690,7 +868,9 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
         }
 
         // ── Initial load ──────────────────────────────────────────────────────────────
-        fetchProducts(currentPage, true);
+        // The first page is already in the HTML (server-rendered), so no fetch here.
+        startPromoTimers();
+        renderActiveChips();
 
 
         // ═════════════════════════════════════════════════════════════════════════════
@@ -727,10 +907,11 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
             currentModalState = { productId, colorId: null, variantId: null };
 
             document.getElementById('modalProductName').textContent = product.name;
-            const imgWrap = document.getElementById('modalProductImage');
-            imgWrap.innerHTML = product.image
-                ? `<img src="${product.image}" alt="" class="w-full h-full object-cover" loading="lazy">`
-                : `<i class="fa-regular fa-image text-2xl text-gray-300"></i>`;
+            setModalImage(product.image);
+            preloadColorImages(product.colors);
+            const colorLabel = document.getElementById('modalColorLabel');
+            colorLabel.textContent = '';
+            colorLabel.classList.add('hidden');
 
             document.getElementById('modalProductPrice').textContent = '';
             document.getElementById('modalStockLabel').textContent = '';
@@ -765,6 +946,37 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
             }
         }
 
+        // ── Modal image: switches to the color's own photo (same as mainproductview) ──
+        function colorImageUrl(color) {
+            return color && color.imagecolor ? UPLOAD_URL + color.imagecolor : null;
+        }
+
+        function setModalImage(src) {
+            const wrap = document.getElementById('modalProductImage');
+            if (!src) {
+                wrap.innerHTML = '<i class="fa-regular fa-image text-2xl text-gray-300"></i>';
+                return;
+            }
+            let img = wrap.querySelector('img');
+            if (!img) {
+                wrap.innerHTML = '<img alt="" class="w-full h-full object-cover transition-opacity duration-200">';
+                img = wrap.querySelector('img');
+            }
+            if (img.getAttribute('src') === src) return;
+            img.style.opacity = '0.4';
+            img.onload = () => { img.style.opacity = '1'; };
+            img.onerror = () => { img.style.opacity = '1'; };
+            img.src = src;
+        }
+
+        // Load color photos in the background so switching colors is instant
+        function preloadColorImages(colors) {
+            (colors || []).forEach(c => {
+                const url = colorImageUrl(c);
+                if (url) { const im = new Image(); im.src = url; }
+            });
+        }
+
         function closeAddToCartModal() {
             const modal = document.getElementById('addToCartModal');
             modal.classList.add('hidden');
@@ -787,8 +999,20 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
             colors.forEach(color => {
                 const btn = document.createElement('button');
                 btn.type = 'button';
-                btn.textContent = color.colorname;
-                btn.className = 'color-option h-9 px-3.5 text-sm rounded-md border border-gray-300 bg-white text-gray-800 hover:border-gray-900 transition';
+                const thumb = colorImageUrl(color);
+                btn.className = 'color-option h-9 text-sm rounded-md border border-gray-300 bg-white text-gray-800 hover:border-gray-900 transition inline-flex items-center gap-2 '
+                    + (thumb ? 'pl-1 pr-3' : 'px-3.5');
+                if (thumb) {
+                    const t = document.createElement('img');
+                    t.src = thumb;
+                    t.alt = '';
+                    t.loading = 'lazy';
+                    t.className = 'w-7 h-7 rounded object-cover border border-gray-200 shrink-0';
+                    t.style.cssText = 'width:28px;height:28px;object-fit:cover;';
+                    btn.appendChild(t);
+                }
+                btn.appendChild(document.createTextNode(color.colorname));
+                btn.title = color.colorname;
                 btn.dataset.colorId = color.id;
                 btn.onclick = () => selectColor(color.id);
                 wrap.appendChild(btn);
@@ -806,6 +1030,14 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
 
             const product = PRODUCT_DATA[currentModalState.productId];
             const color = product.colors.find(c => c.id === colorId);
+
+            // Change the photo to the selected color (fallback: main product image)
+            setModalImage(colorImageUrl(color) || product.image);
+            const colorLabel = document.getElementById('modalColorLabel');
+            const showLabel = color && color.colorname !== 'Default';
+            colorLabel.textContent = showLabel ? 'Color: ' + color.colorname : '';
+            colorLabel.classList.toggle('hidden', !showLabel);
+
             const sizeWrap = document.getElementById('modalSizeOptions');
             sizeWrap.innerHTML = '';
 
@@ -990,36 +1222,36 @@ $priceHi = floatval($priceBounds['hi'] ?? 0);
         }
 
         // ── Save / Unsave (bookmark) — event delegation kasi AJAX-loaded ang cards ────
-document.getElementById('products-area').addEventListener('click', function (e) {
-    const btn = e.target.closest('.save-btn');
-    if (!btn) return;
-    e.preventDefault();
-    e.stopPropagation();
+        document.getElementById('products-area').addEventListener('click', function (e) {
+            const btn = e.target.closest('.save-btn');
+            if (!btn) return;
+            e.preventDefault();
+            e.stopPropagation();
 
-    const icon = btn.querySelector('i');
-    const productId = btn.dataset.productId;
+            const icon = btn.querySelector('i');
+            const productId = btn.dataset.productId;
 
-    fetch(SAVE_PRODUCT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: 'product_id=' + encodeURIComponent(productId)
-    })
-        .then(res => res.json())
-        .then(data => {
-            if (!data.success) {
-                showToast('error', data.message || 'Something went wrong. Please try again.');
-                return;
-            }
-            if (data.saved) {
-                icon.classList.remove('fa-regular', 'text-gray-500');
-                icon.classList.add('fa-solid', 'text-red-500');
-            } else {
-                icon.classList.remove('fa-solid', 'text-red-500');
-                icon.classList.add('fa-regular', 'text-gray-500');
-            }
-        })
-        .catch(() => showToast('error', 'Something went wrong. Please try again.'));
-});
+            fetch(SAVE_PRODUCT_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: 'product_id=' + encodeURIComponent(productId)
+            })
+                .then(res => res.json())
+                .then(data => {
+                    if (!data.success) {
+                        showToast('error', data.message || 'Something went wrong. Please try again.');
+                        return;
+                    }
+                    if (data.saved) {
+                        icon.classList.remove('fa-regular', 'text-gray-500');
+                        icon.classList.add('fa-solid', 'text-red-500');
+                    } else {
+                        icon.classList.remove('fa-solid', 'text-red-500');
+                        icon.classList.add('fa-regular', 'text-gray-500');
+                    }
+                })
+                .catch(() => showToast('error', 'Something went wrong. Please try again.'));
+        });
     </script>
 
 </body>

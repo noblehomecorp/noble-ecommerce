@@ -72,10 +72,6 @@ if (isset($_SESSION['user_id'])) {
             <div class="flex items-center gap-2.5">
                 <span class="w-1.5 h-5 bg-orange-500 rounded-sm"></span>
                 <h2 class="text-base md:text-lg font-extrabold text-gray-900">Today's Deals</h2>
-                <span class="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider
-                             text-red-600 bg-red-50 px-2 py-0.5 rounded-full">
-                    <i class="fa-solid fa-tag"></i> Sale
-                </span>
             </div>
             <div class="flex items-center gap-2 shrink-0">
                 <button type="button" id="discountPrev" onclick="discountSlide(-1)" aria-label="Previous"
@@ -124,11 +120,6 @@ if (isset($_SESSION['user_id'])) {
                             </div>
                         <?php endif; ?>
 
-                        <!-- Discount badge -->
-                        <span class="absolute top-2 left-2 z-10 bg-red-500 text-white text-[10px] md:text-xs font-bold px-2 py-0.5 rounded-md shadow-sm">
-                            -<?= $pct ?>%
-                        </span>
-
                         <!-- Actions -->
                         <div class="absolute top-2 right-2 z-10 flex flex-col gap-1.5">
                             <button type="button" class="save-btn w-8 h-8 rounded-full bg-white shadow-sm
@@ -136,14 +127,19 @@ if (isset($_SESSION['user_id'])) {
                                        <?= $isSaved ? '' : 'md:opacity-0 md:group-hover:opacity-100' ?>"
                                 data-product-id="<?= (int) $p['id'] ?>" aria-label="Save to favorites">
                                 <i class="<?= $isSaved ? 'fa-solid text-red-500' : 'fa-regular text-gray-500' ?> fa-heart text-sm"></i>
-                            </button>                        </div>
+                            </button>
+                        </div>
                     </div>
 
                     <!-- Info -->
                     <div class="flex-1 flex flex-col pt-2.5 px-0.5">
                         <h3 class="text-xs md:text-sm font-medium text-gray-800 leading-snug line-clamp-2
-                                   group-hover:text-orange-600 transition-colors">
+                                   group-hover:text-orange-600 group-hover:underline underline-offset-2 transition-colors">
                             <?= htmlspecialchars($p['name']) ?>
+                            <span class="inline-flex items-center align-middle ml-1 text-[9px] font-bold uppercase tracking-wider
+                                         text-red-600 bg-red-50 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                                -<?= $pct ?>%
+                            </span>
                         </h3>
 
                         <?php if ((!empty($p['review_count']) && $p['review_count'] > 0) || (!empty($p['total_sold']) && $p['total_sold'] > 0)): ?>

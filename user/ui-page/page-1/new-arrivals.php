@@ -42,10 +42,6 @@ while ($row = $newResult->fetch_assoc())
             <div class="flex items-center gap-2.5">
                 <span class="w-1.5 h-5 bg-orange-500 rounded-sm"></span>
                 <h2 class="text-base md:text-lg font-extrabold text-gray-900">New Arrivals</h2>
-                <span class="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider
-                             text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                    <i class="fa-solid fa-bolt"></i> Just in
-                </span>
             </div>
             <div class="flex items-center gap-2 shrink-0">
                 <button type="button" id="newArrivalPrev" onclick="newArrivalSlide(-1)" aria-label="Previous"
@@ -90,17 +86,17 @@ while ($row = $newResult->fetch_assoc())
                                 <i class="fa-regular fa-image text-3xl md:text-4xl text-gray-300"></i>
                             </div>
                         <?php endif; ?>
-
-                        <span class="absolute top-2 left-2 z-10 bg-emerald-500 text-white text-[10px] md:text-xs font-bold px-2 py-0.5 rounded-md shadow-sm">
-                            NEW
-                        </span>
                     </div>
 
                     <!-- Info -->
                     <div class="flex-1 flex flex-col pt-2.5 px-0.5">
                         <h3 class="text-xs md:text-sm font-medium text-gray-800 leading-snug line-clamp-2
-                                   group-hover:text-orange-600 transition-colors">
+                                   group-hover:text-orange-600 group-hover:underline underline-offset-2 transition-colors">
                             <?= htmlspecialchars($p['name']) ?>
+                            <span class="inline-flex items-center gap-0.5 align-middle ml-1 text-[9px] font-bold uppercase tracking-wider
+                                         text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                                <i class="fa-solid fa-bolt"></i> New
+                            </span>
                         </h3>
 
                         <?php if (!empty($p['review_count']) && $p['review_count'] > 0): ?>

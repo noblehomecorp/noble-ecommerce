@@ -17,40 +17,78 @@ $errors = [];
 $success = '';
 $editData = null;
 
+// ---------- helper: detect animated images (GD cannot handle these) ----------
+function isAnimatedWebp($path)
+{
+    $h = @file_get_contents($path, false, null, 0, 32);
+    if ($h === false || strlen($h) < 21) return false;
+    // RIFF....WEBPVP8X + flags byte; bit 0x02 = animation
+    return substr($h, 0, 4) === 'RIFF'
+        && substr($h, 8, 4) === 'WEBP'
+        && substr($h, 12, 4) === 'VP8X'
+        && (ord($h[20]) & 0x02);
+}
+
+function isAnimatedGif($path)
+{
+    $c = @file_get_contents($path);
+    if ($c === false) return false;
+    // more than one frame = animated
+    return preg_match_all('#\x00\x21\xF9\x04.{4}\x00[\x2C\x21]#s', $c) > 1;
+}
+
 // ---------- helper: convert & save uploaded image as WebP ----------
+// Animated GIF/WebP are saved as-is so they keep moving.
 function saveImageAsWebp($tmpPath, $destDir, $filenamePrefix, $maxWidth = 2000, $quality = 80)
 {
-    $imageInfo = getimagesize($tmpPath);
+    $imageInfo = @getimagesize($tmpPath);
     if ($imageInfo === false) {
         return ['error' => 'Invalid image file.'];
     }
 
     $allowedTypes = [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP, IMAGETYPE_GIF];
-    if (!in_array($imageInfo[2], $allowedTypes)) {
+    if (!in_array($imageInfo[2], $allowedTypes, true)) {
         return ['error' => 'Unsupported image type.'];
+    }
+
+    $base = $filenamePrefix . '_' . time() . '_' . bin2hex(random_bytes(4));
+
+    // Animated banner: keep the original file (GD would crash or drop the animation)
+    $animated = ($imageInfo[2] === IMAGETYPE_WEBP && isAnimatedWebp($tmpPath))
+             || ($imageInfo[2] === IMAGETYPE_GIF && isAnimatedGif($tmpPath));
+
+    if ($animated) {
+        $ext = $imageInfo[2] === IMAGETYPE_WEBP ? 'webp' : 'gif';
+        $filename = $base . '.' . $ext;
+        $destPath = $destDir . $filename;
+        $ok = is_uploaded_file($tmpPath) ? move_uploaded_file($tmpPath, $destPath) : copy($tmpPath, $destPath);
+        return $ok ? ['filename' => $filename] : ['error' => 'Failed to save image.'];
     }
 
     switch ($imageInfo[2]) {
         case IMAGETYPE_JPEG:
-            $src = imagecreatefromjpeg($tmpPath);
+            $src = @imagecreatefromjpeg($tmpPath);
             break;
         case IMAGETYPE_PNG:
-            $src = imagecreatefrompng($tmpPath);
-            imagepalettetotruecolor($src);
-            imagealphablending($src, true);
-            imagesavealpha($src, true);
+            $src = @imagecreatefrompng($tmpPath);
+            if ($src) {
+                imagepalettetotruecolor($src);
+                imagealphablending($src, true);
+                imagesavealpha($src, true);
+            }
             break;
         case IMAGETYPE_WEBP:
-            $src = imagecreatefromwebp($tmpPath);
+            $src = @imagecreatefromwebp($tmpPath);
             break;
         case IMAGETYPE_GIF:
-            $src = imagecreatefromgif($tmpPath);
+            $src = @imagecreatefromgif($tmpPath);
+            if ($src) imagepalettetotruecolor($src);
             break;
         default:
             $src = false;
     }
 
-    if ($src === false) {
+    if (!$src) {
         return ['error' => 'Could not process image.'];
     }
 
@@ -60,20 +98,18 @@ function saveImageAsWebp($tmpPath, $destDir, $filenamePrefix, $maxWidth = 2000, 
 
     if ($origWidth > $maxWidth) {
         $newWidth = $maxWidth;
-        $newHeight = intval($origHeight * ($maxWidth / $origWidth));
+        $newHeight = (int) round($origHeight * ($maxWidth / $origWidth));
         $resized = imagecreatetruecolor($newWidth, $newHeight);
         imagealphablending($resized, false);
         imagesavealpha($resized, true);
         imagecopyresampled($resized, $src, 0, 0, 0, 0, $newWidth, $newHeight, $origWidth, $origHeight);
-        
+        imagedestroy($src);
         $src = $resized;
     }
 
-    $filename = $filenamePrefix . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.webp';
-    $destPath = $destDir . $filename;
-
-    $saved = imagewebp($src, $destPath, $quality);
-  
+    $filename = $base . '.webp';
+    $saved = imagewebp($src, $destDir . $filename, $quality);
+    imagedestroy($src);
 
     if (!$saved) {
         return ['error' => 'Failed to save image.'];

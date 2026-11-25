@@ -74,9 +74,7 @@ $nhPaymentMethods = [
                 <h4 class="text-xs font-bold uppercase tracking-wider text-gray-900 mb-4">Customer Care</h4>
                 <ul class="space-y-2.5 text-sm text-gray-500">
                     <li><a href="<?= BASE_URL ?>/faq" class="hover:text-orange-600 transition-colors">Help Center / FAQ</a></li>
-                    <li><a href="<?= BASE_URL ?>/track-order" class="hover:text-orange-600 transition-colors">Track My Order</a></li>
                     <li><a href="<?= BASE_URL ?>/orders" class="hover:text-orange-600 transition-colors">My Orders</a></li>
-                    <li><a href="<?= BASE_URL ?>/returns" class="hover:text-orange-600 transition-colors">Returns &amp; Exchanges</a></li>
                     <li><a href="<?= BASE_URL ?>/contact" class="hover:text-orange-600 transition-colors">Contact Us</a></li>
                 </ul>
             </div>
