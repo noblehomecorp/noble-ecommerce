@@ -332,7 +332,7 @@ $LOW_STOCK_THRESHOLD = 5;
                                     </div>
                                 </div>
                             </div>
-                        </div>
+                        </div> 
                     <?php endforeach; ?>
                 </div>
 

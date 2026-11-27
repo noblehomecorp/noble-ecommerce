@@ -33,6 +33,29 @@ $result = $conn->query("
 while ($row = $result->fetch_assoc())
     $products[] = $row;
 
+// Colors of these products (only real colors with a photo; "Default" = no color)
+$productColors = []; // product_id => [ ['name' => ..., 'img' => ...], ... ]
+$MAX_SIDE_SWATCHES = 4;
+if (!empty($products)) {
+    $ids = implode(',', array_map(fn($p) => (int) $p['id'], $products));
+    $colorResult = $conn->query("
+        SELECT product_id, colorname, imagecolor
+        FROM nobleproductcolor
+        WHERE product_id IN ($ids)
+          AND colorname <> 'Default'
+          AND imagecolor IS NOT NULL AND imagecolor <> ''
+        ORDER BY id ASC
+    ");
+    if ($colorResult) {
+        while ($row = $colorResult->fetch_assoc()) {
+            $productColors[(int) $row['product_id']][] = [
+                'name' => $row['colorname'],
+                'img'  => $row['imagecolor'],
+            ];
+        }
+    }
+}
+
 // Saved products ng current user (para alam kung aling heart ang naka-fill)
 $savedIds = [];
 if (isset($_SESSION['user_id'])) {
@@ -102,6 +125,9 @@ if (!function_exists('formatSoldCount')) {
                 $min = floatval($p['min_price'] ?? 0);
                 $max = floatval($p['max_price'] ?? 0);
                 $isSaved = in_array((int) $p['id'], $savedIds, true);
+                $colors = $productColors[(int) $p['id']] ?? [];
+                if (count($colors) < 2) $colors = []; // show colors only when there are at least 2
+                $extraColors = max(0, count($colors) - $MAX_SIDE_SWATCHES);
                 ?>
                 <a href="<?= BASE_URL ?>/mainproductview?id=<?= (int) $p['id'] ?>"
                     aria-label="View details for <?= htmlspecialchars($p['name']) ?>" class="group shrink-0 snap-start flex flex-col
@@ -112,10 +138,33 @@ if (!function_exists('formatSoldCount')) {
                         <?php if (!empty($p['imageproduct'])): ?>
                             <img src="<?= $uploadUrl . htmlspecialchars($p['imageproduct']) ?>"
                                 alt="<?= htmlspecialchars($p['name']) ?>" loading="lazy"
+                                data-main-img data-default-src="<?= $uploadUrl . htmlspecialchars($p['imageproduct']) ?>"
                                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
                         <?php else: ?>
                             <div class="w-full h-full flex items-center justify-center">
                                 <i class="fa-regular fa-image text-3xl md:text-4xl text-gray-300"></i>
+                            </div>
+                        <?php endif; ?>
+
+                        <?php if (!empty($colors)): ?>
+                            <!-- Colors on the side (hover a color to preview it) -->
+                            <div class="absolute top-2 left-2 z-10 flex flex-col gap-1.5">
+                                <?php foreach (array_slice($colors, 0, $MAX_SIDE_SWATCHES) as $c): ?>
+                                    <span class="color-swatch block w-7 h-7 md:w-8 md:h-8 rounded-md overflow-hidden bg-white
+                                                 ring-2 ring-white shadow-md hover:ring-orange-500 transition-all cursor-pointer"
+                                        data-src="<?= $uploadUrl . htmlspecialchars($c['img']) ?>"
+                                        title="<?= htmlspecialchars($c['name']) ?>">
+                                        <img src="<?= $uploadUrl . htmlspecialchars($c['img']) ?>"
+                                            alt="<?= htmlspecialchars($c['name']) ?>" loading="lazy"
+                                            class="w-full h-full object-cover">
+                                    </span>
+                                <?php endforeach; ?>
+                                <?php if ($extraColors > 0): ?>
+                                    <span class="grid place-items-center w-7 h-7 md:w-8 md:h-8 rounded-md bg-white/95
+                                                 ring-2 ring-white shadow-md text-[10px] md:text-xs font-bold text-gray-700">
+                                        +<?= $extraColors ?>
+                                    </span>
+                                <?php endif; ?>
                             </div>
                         <?php endif; ?>
 
@@ -207,6 +256,23 @@ if (!function_exists('formatSoldCount')) {
         window.addEventListener('load', updateArrows);
         updateArrows();
     })();
+
+    // Color swatches: hover to preview the color's photo
+    document.querySelectorAll('#productTrack a').forEach(card => {
+        const main = card.querySelector('[data-main-img]');
+        if (!main) return;
+        card.querySelectorAll('.color-swatch').forEach(sw => {
+            sw.addEventListener('mouseenter', () => {
+                main.src = sw.dataset.src;
+                card.querySelectorAll('.color-swatch').forEach(o => o.classList.remove('!ring-orange-500'));
+                sw.classList.add('!ring-orange-500');
+            });
+        });
+        card.addEventListener('mouseleave', () => {
+            main.src = main.dataset.defaultSrc;
+            card.querySelectorAll('.color-swatch').forEach(o => o.classList.remove('!ring-orange-500'));
+        });
+    });
 
     // Save / Unsave (heart)
     document.querySelectorAll('#productTrack .save-btn').forEach(btn => {
