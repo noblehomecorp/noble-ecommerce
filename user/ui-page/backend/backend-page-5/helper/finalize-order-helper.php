@@ -54,14 +54,16 @@ function finalizePendingOrder(mysqli $conn, int $pendingOrderId, int $userId, ar
                 . ' does not match order total ₱' . number_format($expectedCentavos / 100, 2);
         }
 
-        // ── 4. Stock: normally already reserved. If the reservation was released
-        //       (cancelled / expired) re-reserve it now, all-or-nothing. ───────
+        // ── 4. Stock: deducted now, when the payment arrives ("first to pay wins").
+        //       (Older checkouts may still hold a reservation — then it is already deducted.)
+        //       If someone else paid first and the stock ran out, the order is still
+        //       saved (the money was received) and flagged for review / refund.
         if (intval($pending['stock_reserved']) !== 1) {
             $conn->query("SAVEPOINT nh_rereserve");
             [$ok] = deductStockForItems($conn, $cartItems);
             if (!$ok) {
                 $conn->query("ROLLBACK TO SAVEPOINT nh_rereserve");
-                $reviewNotes[] = 'paid after the reservation was released and some items are now out of stock — review / refund needed';
+                $reviewNotes[] = 'paid but the item sold out first (another customer paid earlier) — refund needed';
             }
         }
 
@@ -215,6 +217,14 @@ function finalizePendingOrder(mysqli $conn, int $pendingOrderId, int $userId, ar
         if ($needsReview) {
             error_log("Finalize: order $nhccReference needs review: " . implode('; ', $reviewNotes));
         }
+
+        // ── 11. First to pay wins: stop other checkouts that can no longer be filled ──
+        try {
+            cancelCheckoutsNowOutOfStock($conn, array_column($cartItems, 'variant_id'), $pendingOrderId);
+        } catch (\Throwable $e) {
+            error_log('Cancel sold-out checkouts error: ' . $e->getMessage());
+        }
+
         return ['status' => 'ok', 'order_id' => $orderId];
 
     } catch (\Throwable $e) {

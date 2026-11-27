@@ -1,28 +1,11 @@
 <?php
 // cron/expire-pending-orders.php
-// Run this every few minutes via cron to release stock reserved by
-// abandoned checkouts (user never completed or cancelled payment).
+// Run every few minutes via cron. Expires checkouts that were left open longer
+// than NH_PENDING_ORDER_TTL_MINUTES (30 min): the PayMongo session is expired
+// so it can no longer be paid, and the status becomes 'expired'.
 include ROOT_PATH . '/network/connect.php';
-include ROOT_PATH . '/user/ui-page/backend/backend-page-5/helper/stock-reserve-helper.php';
+require_once ROOT_PATH . '/user/ui-page/backend/backend-page-5/helper/stock-reserve-helper.php';
 
-// Consider a pending order "abandoned" if reserved more than 5 minutes ago
-$cutoffSeconds = 300;
+expireStalePendingOrders($conn, 100);
 
-$s = $conn->prepare("
-    SELECT id
-    FROM noblependingorder
-    WHERE used = 0
-      AND stock_reserved = 1
-      AND reserved_at < (NOW() - INTERVAL ? SECOND)
-");
-$s->bind_param("i", $cutoffSeconds);
-$s->execute();
-$expiredOrders = $s->get_result()->fetch_all(MYSQLI_ASSOC);
-$s->close();
-
-foreach ($expiredOrders as $row) {
-    restoreStockForPendingOrder($conn, intval($row['id']));
-    error_log("Expired pending order restored: " . $row['id']);
-}
-
-echo "Processed " . count($expiredOrders) . " expired pending order(s).\n";
+echo "Done.\n";

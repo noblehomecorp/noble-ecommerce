@@ -19,7 +19,6 @@ if (!$orderId) {
 
 include ROOT_PATH . '/network/connect.php';
 
-// ── Poll the local DB row ─────────────────────────────────────────────────────
 $s = $conn->prepare("
     SELECT payment_status, final_order_id
     FROM noblependingorder
@@ -37,10 +36,11 @@ if (!$row) {
 
 switch ($row['payment_status']) {
     case 'paid':
-        echo json_encode([
-            'status'   => 'paid',
-            'order_id' => intval($row['final_order_id']),
-        ]);
+        echo json_encode(['status' => 'paid', 'order_id' => intval($row['final_order_id'])]);
+        break;
+
+    case 'sold_out': // another customer paid first and the item ran out
+        echo json_encode(['status' => 'sold_out', 'redirect' => BASE_URL . '/']);
         break;
 
     case 'cancelled':

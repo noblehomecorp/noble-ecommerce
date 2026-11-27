@@ -22,10 +22,60 @@ if ($pendingOrderId <= 0) {
     $s->close();
 }
 
-// ── Localhost bypass (no webhook on localhost) — uses the SAME finalize logic ──
-$isLocalhost = false;
-if ($isLocalhost && $pendingOrderId > 0) {
-    finalizePendingOrder($conn, $pendingOrderId, $userId);
+// ── Ask PayMongo directly if the payment is done ────────────────────────────
+// The webhook normally finishes the order, but it can be late — and on localhost
+// it never arrives (PayMongo sends it to the live site). So we also check the
+// checkout session with PayMongo's API and finish the order with the SAME logic.
+// Safe to repeat: finalizePendingOrder() runs only once (row lock + used flag).
+if (!function_exists('nhPaymongoPaidCentavos')) {
+    /** Total paid on a checkout session (in centavos), or null if nothing is paid yet. */
+    function nhPaymongoPaidCentavos(string $sessionId): ?int
+    {
+        $secretKey = $_ENV['PAYMONGO_SECRET_KEY'] ?? getenv('PAYMONGO_SECRET_KEY');
+        if (empty($secretKey)) return null;
+
+        $ch = curl_init('https://api.paymongo.com/v1/checkout_sessions/' . rawurlencode($sessionId));
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER     => ['Authorization: Basic ' . base64_encode($secretKey . ':')],
+            CURLOPT_TIMEOUT        => 10,
+            CURLOPT_SSL_VERIFYPEER => nhPaymongoVerifySsl(),
+        ]);
+        $res = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($code !== 200) {
+            error_log("PayMongo session check failed (HTTP $code) for $sessionId");
+            return null;
+        }
+
+        $data = json_decode((string) $res, true);
+        $paid = null;
+        foreach ($data['data']['attributes']['payments'] ?? [] as $p) {
+            if (($p['attributes']['status'] ?? '') === 'paid') {
+                $paid = ($paid ?? 0) + intval($p['attributes']['amount'] ?? 0);
+            }
+        }
+        return $paid;
+    }
+}
+
+if ($pendingOrderId > 0) {
+    $s = $conn->prepare("SELECT used, paymongo_session_id FROM noblependingorder WHERE id = ? AND user_id = ?");
+    $s->bind_param("ii", $pendingOrderId, $userId);
+    $s->execute();
+    $chk = $s->get_result()->fetch_assoc();
+    $s->close();
+
+    if ($chk && intval($chk['used']) === 0 && !empty($chk['paymongo_session_id'])) {
+        $paidCentavos = nhPaymongoPaidCentavos($chk['paymongo_session_id']);
+        if ($paidCentavos !== null) {
+            finalizePendingOrder($conn, $pendingOrderId, $userId, [
+                'session_id'      => $chk['paymongo_session_id'],
+                'amount_centavos' => $paidCentavos,
+            ]);
+        }
+    }
 }
 
 // ── Look up the pending order + its final order ──────────────────────────────
@@ -57,6 +107,13 @@ if ($finalOrderId > 0) {
     $s->execute();
     $order = $s->get_result()->fetch_assoc();
     $s->close();
+}
+
+// Someone else paid first and the item ran out → home page with a message
+if (!$order && $pending['payment_status'] === 'sold_out' && intval($pending['used']) === 0) {
+    $_SESSION['nh_flash'] = ['type' => 'warning', 'msg' => 'Sorry, an item in your order was just sold out to another customer. You were not charged.'];
+    header('Location: ' . BASE_URL . '/');
+    exit;
 }
 
 // Cancelled / expired checkout that was never paid

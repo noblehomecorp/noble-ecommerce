@@ -157,15 +157,12 @@ function nhStartPaymongoCheckout(mysqli $conn, int $userId, array $body, string 
     $pricedItems = nhPriceCartItems($cartItems, $promosByProduct, $productQtyMap, $tiersPerProduct);
     $cartJson = json_encode($pricedItems);
 
-    // ── 5. Reserve stock + save pending order in ONE transaction ─────────────
+    // ── 5. Save the pending order. Stock is NOT held here ("first to pay wins"):
+    //       it is deducted when the payment arrives (finalizePendingOrder), and
+    //       other open checkouts that can no longer be filled are then expired.
+    //       checkout-data.php already refused the checkout if stock was short.
     $conn->begin_transaction();
     try {
-        [$reserved, $errorPayload] = deductStockForItems($conn, $cartItems);
-        if (!$reserved) {
-            $conn->rollback();
-            nhJsonOut($errorPayload);
-        }
-
         $ins = $conn->prepare("
             INSERT INTO noblependingorder
               (user_id,
@@ -177,7 +174,7 @@ function nhStartPaymongoCheckout(mysqli $conn, int $userId, array $body, string 
                distance_km, delivery_fee,
                subtotal, vat_amount, grand_total,
                cart_items_json, payment_type, stock_reserved, reserved_at)
-            VALUES (?,?,?,?,  ?,?,?,?,?,  ?,?,  ?,  ?,?,?,?,  ?,?,  ?,?,?,  ?,?, 1, NOW())
+            VALUES (?,?,?,?,  ?,?,?,?,?,  ?,?,  ?,  ?,?,?,?,  ?,?,  ?,?,?,  ?,?, 0, NOW())
         ");
         if (!$ins) {
             throw new \RuntimeException('Prepare failed (pending insert): ' . $conn->error);

@@ -186,10 +186,10 @@ function cancelPendingOrder(mysqli $conn, int $pendingOrderId, string $status = 
     restoreStockForPendingOrder($conn, $pendingOrderId, $status);
 }
 
-/** A user can only have one open checkout at a time (prevents double-tab / double-click reservations). */
+/** A user can only have one open checkout at a time (an older open PayMongo session is expired). */
 function cancelOpenPendingOrdersForUser(mysqli $conn, int $userId): void
 {
-    $s = $conn->prepare("SELECT id FROM noblependingorder WHERE user_id = ? AND used = 0 AND stock_reserved = 1");
+    $s = $conn->prepare("SELECT id FROM noblependingorder WHERE user_id = ? AND used = 0 AND payment_status = 'pending'");
     $s->bind_param("i", $userId);
     $s->execute();
     $ids = array_column($s->get_result()->fetch_all(MYSQLI_ASSOC), 'id');
@@ -199,13 +199,13 @@ function cancelOpenPendingOrdersForUser(mysqli $conn, int $userId): void
     }
 }
 
-/** Release stock of abandoned checkouts older than the TTL (any user). */
+/** Expire abandoned checkouts older than the TTL (any user) so they can no longer be paid. */
 function expireStalePendingOrders(mysqli $conn, int $limit = 20): void
 {
     $ttl = intval(NH_PENDING_ORDER_TTL_MINUTES);
     $s = $conn->prepare("
         SELECT id FROM noblependingorder
-        WHERE used = 0 AND stock_reserved = 1
+        WHERE used = 0 AND payment_status = 'pending'
           AND reserved_at < (NOW() - INTERVAL $ttl MINUTE)
         ORDER BY id ASC
         LIMIT ?
@@ -217,6 +217,60 @@ function expireStalePendingOrders(mysqli $conn, int $limit = 20): void
     foreach ($ids as $id) {
         cancelPendingOrder($conn, intval($id), 'expired');
     }
+}
+
+/**
+ * "First to pay wins": after an order is paid, expire every other open checkout
+ * that can no longer be filled because the stock just ran out. Those customers
+ * can no longer pay on PayMongo, and when they come back to the site they are
+ * sent to the home page with a "sold out" message (payment_status = 'sold_out').
+ * Checkouts that still hold an old-style reservation (stock_reserved = 1) keep their stock.
+ */
+function cancelCheckoutsNowOutOfStock(mysqli $conn, array $variantIds, int $exceptPendingId = 0): int
+{
+    $variantIds = array_values(array_unique(array_filter(array_map('intval', $variantIds))));
+    if (!$variantIds) return 0;
+
+    // Current stock of the variants that were just sold
+    $ph = implode(',', array_fill(0, count($variantIds), '?'));
+    $s = $conn->prepare("SELECT id, stock FROM nobleproductvariant WHERE id IN ($ph)");
+    $s->bind_param(str_repeat('i', count($variantIds)), ...$variantIds);
+    $s->execute();
+    $stock = [];
+    foreach ($s->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {
+        $stock[intval($row['id'])] = intval($row['stock']);
+    }
+    $s->close();
+
+    // Other open (unpaid) checkouts from the last day
+    $s = $conn->prepare("
+        SELECT id, cart_items_json FROM noblependingorder
+        WHERE used = 0 AND payment_status = 'pending' AND stock_reserved = 0
+          AND id <> ? AND reserved_at > (NOW() - INTERVAL 1 DAY)
+    ");
+    $s->bind_param("i", $exceptPendingId);
+    $s->execute();
+    $open = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+    $s->close();
+
+    $cancelled = 0;
+    foreach ($open as $row) {
+        $need = [];
+        foreach (json_decode($row['cart_items_json'], true) ?: [] as $item) {
+            $vId = intval($item['variant_id'] ?? 0);
+            if (isset($stock[$vId])) {
+                $need[$vId] = ($need[$vId] ?? 0) + intval($item['quantity'] ?? 0);
+            }
+        }
+        foreach ($need as $vId => $qty) {
+            if ($qty > $stock[$vId]) {
+                cancelPendingOrder($conn, intval($row['id']), 'sold_out');
+                $cancelled++;
+                break;
+            }
+        }
+    }
+    return $cancelled;
 }
 
 endif;
